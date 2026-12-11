@@ -78,7 +78,10 @@ export function generateMdGrid(rng: Rng): MdGrid {
 
 export const cloneMdGrid = (g: MdGrid): MdGrid => g.map((r) => r.map((b) => ({ ...b })));
 
-export interface MdReelOptions { eyeChance: number; weak: boolean; forceEyes: boolean }
+export interface MdReelOptions { eyeChance: number; weak: boolean; forceEyes: boolean; freeSpin?: boolean }
+
+/** Free spins dig on the mine of the spin that started the bonus, so they get a few more empty cells. */
+export const MD_FREE_SPIN_EMPTY = 67;
 
 /** Symbol odds for one cell of the top panel. */
 function rollSymbol(rng: Rng, o: MdReelOptions): number {
@@ -87,7 +90,7 @@ function rollSymbol(rng: Rng, o: MdReelOptions): number {
   const x = (r - o.eyeChance) / (1 - o.eyeChance);
   if (o.weak) return x < 0.62 ? MD_SYMBOL.EMPTY : x < 0.9 ? MD_SYMBOL.WOOD : MD_SYMBOL.STONE;
   return weighted(rng, [
-    [MD_SYMBOL.EMPTY, 44.5], [MD_SYMBOL.WOOD, 21], [MD_SYMBOL.STONE, 16], [MD_SYMBOL.GOLD, 9.5],
+    [MD_SYMBOL.EMPTY, o.freeSpin ? MD_FREE_SPIN_EMPTY : 44.5], [MD_SYMBOL.WOOD, 21], [MD_SYMBOL.STONE, 16], [MD_SYMBOL.GOLD, 9.5],
     [MD_SYMBOL.DIAMOND, 3.5], [MD_SYMBOL.BOOK, 2], [MD_SYMBOL.TNT, 5],
   ]);
 }

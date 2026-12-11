@@ -36,7 +36,6 @@ interface SpinResult {
   scatterCount: number;
   awardedFreeSpins: number;
   freeSpinsRemaining: number;
-  nextGrid: Block[][] | null;
   newBalance: number;
 }
 
@@ -112,7 +111,6 @@ export function MinedropGame({ balance, onBalanceChange, onBack }: MinedropGameP
   const mineRef = useRef<HTMLDivElement>(null);
   const shake = useAnimationControls();
   const bonusTotalRef = useRef(0);
-  const bonusGridRef = useRef<Block[][] | null>(null);
   const speed = useRef(1);
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms / speed.current));
 
@@ -359,7 +357,6 @@ export function MinedropGame({ balance, onBalanceChange, onBack }: MinedropGameP
       }
     } else if (result.awardedFreeSpins > 0) {
       bonusTotalRef.current = 0;
-      bonusGridRef.current = result.nextGrid;
       setBonusTotal(0);
       setFreeSpins(result.freeSpinsRemaining);
       setAutoSpin(false);
@@ -385,15 +382,9 @@ export function MinedropGame({ balance, onBalanceChange, onBack }: MinedropGameP
   }, [busy, modal, bigWin, freeSpins, autoSpin, spin]);
 
   const startBonusMine = () => {
-    // the bonus mine is drawn on the first free spin; show a fresh one now
-    setChests(Array(COLS).fill(null));
+    // the bonus keeps digging the same mine (cracks and opened chests stay)
     setInventory(emptyInventory());
     setPlate({ value: 0 });
-    if (bonusGridRef.current) {
-      setGrid(clone(bonusGridRef.current));
-      setGridKey((k) => k + 1);
-      sfx.drop(0);
-    }
   };
 
   const changeBet = (d: number) => {

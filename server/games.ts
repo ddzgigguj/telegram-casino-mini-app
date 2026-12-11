@@ -1036,6 +1036,7 @@ export function registerGameRoutes(app: Express) {
         eyeChance: bonus || bonusBuy ? 0 : !canWin ? 0.004 : extraChance ? 0.042 : 0.019,
         weak: !canWin && !bonusBuy,
         forceEyes: bonusBuy,
+        freeSpin: !!bonus,
       });
       if (!canWin && !bonusBuy) {
         // a losing spin may not start the bonus
@@ -1060,7 +1061,7 @@ export function registerGameRoutes(app: Express) {
       if (!bonus && spin.scatterCount >= 3) {
         awardedFreeSpins = MD_FREE_SPINS;
         // The bonus starts on a fresh mine that then stays between the free spins
-        await grantFreeSpins(userId, "minedrop_freespins", currency, bet, awardedFreeSpins, { grid: generateMdGrid(secureRandom), openedChests: [] });
+        await grantFreeSpins(userId, "minedrop_freespins", currency, bet, awardedFreeSpins, { grid: spin.blockGrid, openedChests: spin.openedChests });
       }
       const remaining = await storage.getActiveGameRound(userId, "minedrop_freespins");
       const remainingState = remaining ? parseState<BonusState>(remaining) : null;
