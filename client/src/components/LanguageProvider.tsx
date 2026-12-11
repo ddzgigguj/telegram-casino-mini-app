@@ -613,7 +613,7 @@ const translations: Translations = {
   "bonusReceived": { ru: "Бонус получен!", en: "Bonus received!", he: "הבונוס התקבל!", ar: "تم استلام المكافأة!" },
   "invalidReferralCode": { ru: "Неверный реферальный код", en: "Invalid referral code", he: "קוד הפניה לא תקף", ar: "رمز إحالة غير صالح" },
   "referralCodeCopied": { ru: "Реферальный код скопирован", en: "Referral code copied", he: "קוד ההפניה הועתק", ar: "تم نسخ رمز الإحالة" },
-  "joinPapaCasino": { ru: "Присоединяйся в Papa Casino!", en: "Join Papa Casino!", he: "הצטרף ל-Papa Casino!", ar: "انضم إلى Papa Casino!" },
+  "joinPapaCasino": { ru: "Присоединяйся в GRAND STAKE!", en: "Join GRAND STAKE!", he: "הצטרף ל-GRAND STAKE!", ar: "انضم إلى GRAND STAKE!" },
   "getBonusByLink": { ru: "Получи бонус по моей ссылке", en: "Get bonus with my link", he: "קבל בונוס עם הקישור שלי", ar: "احصل على مكافأة برابطي" },
   "totalDeposited": { ru: "Всего депозитов", en: "Total deposited", he: "סה״כ הופקד", ar: "إجمالي المودع" },
   "becomeVipForChat": { ru: "Станьте VIP и получите доступ к чату!", en: "Become VIP and get chat access!", he: "הפוך ל-VIP וקבל גישה לצ'אט!", ar: "كن VIP واحصل على الدردشة!" },

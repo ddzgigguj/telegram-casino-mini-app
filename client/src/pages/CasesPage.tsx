@@ -1,3 +1,4 @@
+import { CoinBurst } from "@/components/gs/WinFx";
 import { sfx } from "@/lib/sfx";
 import { useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -58,7 +59,7 @@ export function CasesPage({ onOpenWallet }: { onOpenWallet: () => void }) {
               </div>
               <div className="relative font-bold mt-2 truncate w-full">{c.name}</div>
               <div className="relative mt-1.5 px-3 py-1 rounded-lg gold-btn text-sm font-bold flex items-center gap-1">
-                {formatStars(c.price)} <StarIcon className="w-3.5 h-3.5 [&_path]:fill-[#1a1f3a]" />
+                {formatStars(c.price)} <StarIcon className="w-3.5 h-3.5 [&_path]:fill-[#3a1c02]" />
               </div>
             </motion.button>
           ))}
@@ -136,15 +137,19 @@ function CaseView({ caseId, onBack, onOpenWallet }: { caseId: string; onBack: ()
     <div className="px-3 pt-3 pb-28 space-y-3" data-testid="page-case">
       <div className="flex items-center gap-2">
         <button onClick={onBack} disabled={spinning} className="w-9 h-9 rounded-lg panel-soft flex items-center justify-center"><ArrowLeft className="w-4 h-4" /></button>
-        <h1 className="text-lg font-black truncate">{details?.name ?? "Кейс"}</h1>
+        <h1 className="font-display text-lg font-extrabold truncate">{details?.name ?? "Кейс"}</h1>
       </div>
 
       <div className="panel relative overflow-hidden py-4">
-        <div className="absolute left-1/2 top-2 bottom-2 w-0.5 -translate-x-1/2 bg-primary z-10 shadow-[0_0_12px_hsl(43_96%_56%)]" />
+        <div className="absolute left-1/2 top-0 bottom-0 w-[3px] -translate-x-1/2 bg-[#ffce6b] z-10 shadow-[0_0_14px_#ffce6b]" />
+        <div className="absolute left-1/2 top-0 -translate-x-1/2 z-10 w-0 h-0 border-l-[9px] border-r-[9px] border-t-[12px] border-l-transparent border-r-transparent border-t-[#ffce6b]" />
+        <div className="absolute left-1/2 bottom-0 -translate-x-1/2 z-10 w-0 h-0 border-l-[9px] border-r-[9px] border-b-[12px] border-l-transparent border-r-transparent border-b-[#ffce6b]" />
+        <div className="absolute inset-y-0 left-0 w-12 z-[5] pointer-events-none" style={{ background: "linear-gradient(90deg,#1c1236,transparent)" }} />
+        <div className="absolute inset-y-0 right-0 w-12 z-[5] pointer-events-none" style={{ background: "linear-gradient(270deg,#1c1236,transparent)" }} />
         <div ref={reelBox} className="overflow-hidden">
           <motion.div className="flex gap-2 px-0" animate={controls} style={{ width: preview.length * CELL }}>
             {preview.map((d, i) => d && (
-              <div key={i} className="flex-shrink-0 rounded-xl bg-card/70 border border-border flex flex-col items-center justify-center py-2" style={{ width: CELL - 8, height: 110 }}>
+              <div key={i} className="flex-shrink-0 rounded-xl flex flex-col items-center justify-center py-2" style={{ width: CELL - 8, height: 110, ...rarityStyle(d.value, details?.price ?? 1) }}>
                 {d.kind === "stars" ? <StarIcon className="w-12 h-12" /> : <GiftImage src={d.imageUrl} alt={d.name} className="w-14 h-14" />}
                 <span className="text-[10px] truncate w-full text-center px-1 mt-1">{d.kind === "stars" ? "Звёзды" : d.name}</span>
                 <Stars value={d.value} className="text-[11px]" iconClass="w-3 h-3" />
@@ -154,8 +159,8 @@ function CaseView({ caseId, onBack, onOpenWallet }: { caseId: string; onBack: ()
         </div>
       </div>
 
-      <button onClick={start} disabled={!details || spinning} className="w-full h-12 rounded-xl gold-btn font-black flex items-center justify-center gap-2" data-testid="button-open-case">
-        {spinning ? "Открываем..." : balance < (details?.price ?? 0) ? "Пополнить баланс" : <>Открыть за {formatStars(details?.price ?? 0)} <StarIcon className="w-4 h-4 [&_path]:fill-[#1a1f3a]" /></>}
+      <button onClick={start} disabled={!details || spinning} className="gs-cta" data-testid="button-open-case">
+        {spinning ? "Открываем..." : balance < (details?.price ?? 0) ? "Пополнить баланс" : <>Открыть за {formatStars(details?.price ?? 0)} <StarIcon className="w-4 h-4 [&_path]:fill-[#3a1c02]" /></>}
       </button>
 
       {details && (
@@ -166,7 +171,7 @@ function CaseView({ caseId, onBack, onOpenWallet }: { caseId: string; onBack: ()
           </div>
           <div className="grid grid-cols-3 gap-2">
             {details.drops.map((d) => (
-              <div key={d.id} className="rounded-xl bg-card/60 border border-border p-2 flex flex-col items-center">
+              <div key={d.id} className="rounded-xl p-2 flex flex-col items-center" style={rarityStyle(d.value, details.price)}>
                 {d.kind === "stars" ? <StarIcon className="w-12 h-12" /> : <GiftImage src={d.imageUrl} alt={d.name} className="w-12 h-12" />}
                 <span className="text-[11px] truncate w-full text-center mt-1">{d.kind === "stars" ? "Звёзды" : d.name}</span>
                 <Stars value={d.value} className="text-xs" iconClass="w-3 h-3" />
@@ -180,9 +185,11 @@ function CaseView({ caseId, onBack, onOpenWallet }: { caseId: string; onBack: ()
       <AnimatePresence>
         {result && (
           <motion.div className="fixed inset-0 z-[60] bg-black/70 backdrop-blur-sm flex items-center justify-center p-6" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-            <motion.div className="panel w-full max-w-sm p-5 text-center relative" initial={{ scale: 0.85 }} animate={{ scale: 1 }}>
+            <div className="gs-rays" style={{ opacity: 0.35 }} />
+            <CoinBurst count={result.drop.value >= (details?.price ?? 0) ? 80 : 30} />
+            <motion.div className="panel w-full max-w-sm p-5 text-center relative" initial={{ scale: 0.5, y: 40 }} animate={{ scale: 1, y: 0 }} transition={{ type: "spring", stiffness: 300, damping: 18 }}>
               <button className="absolute top-3 right-3 text-muted-foreground" onClick={() => setResult(null)}><X className="w-5 h-5" /></button>
-              <div className="text-sm text-muted-foreground">Ваш выигрыш</div>
+              <div className="font-display text-lg font-black gold-grad">Ваш выигрыш</div>
               {result.drop.kind === "stars" ? <StarIcon className="w-28 h-28 mx-auto my-2" /> : <GiftImage src={result.drop.imageUrl} alt={result.drop.name} className="w-32 h-32 mx-auto my-2" />}
               <div className="font-bold">{result.drop.kind === "stars" ? "Звёзды на баланс" : result.drop.name}</div>
               <Stars value={result.drop.value} className="text-lg" />
@@ -202,6 +209,13 @@ function CaseView({ caseId, onBack, onOpenWallet }: { caseId: string; onBack: ()
       </AnimatePresence>
     </div>
   );
+}
+
+/** Cell tint by how a drop compares with the case price. */
+function rarityStyle(value: number, price: number): React.CSSProperties {
+  const k = value / Math.max(1, price);
+  const [c, glow] = k >= 5 ? ["#ff4f81", "rgba(255,79,129,.45)"] : k >= 2 ? ["#ffce6b", "rgba(255,206,107,.4)"] : k >= 1 ? ["#8a68ff", "rgba(138,104,255,.35)"] : ["#4a3b72", "transparent"];
+  return { background: `linear-gradient(180deg, #24164a 40%, ${c}33)`, boxShadow: `inset 0 -3px 0 ${c}, 0 0 14px ${glow}` };
 }
 
 function pickVisual(drops: CaseDrop[]): CaseDrop {

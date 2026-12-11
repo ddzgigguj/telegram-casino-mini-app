@@ -1,5 +1,7 @@
 import type { Config } from "tailwindcss";
 
+const ink = {50:"#f6f3ff",100:"#ece6fb",200:"#d8cef2",300:"#bdb0e0",400:"#9b8cc6",500:"#75659f",600:"#524279",700:"#3a2b5e",800:"#281b46",900:"#1a1133",950:"#100922"};
+
 export default {
   darkMode: ["class"],
   content: ["./client/index.html", "./client/src/**/*.{js,jsx,ts,tsx}"],
@@ -11,6 +13,9 @@ export default {
         sm: ".1875rem", /* 3px */
       },
       colors: {
+        // Neutral ramps carry the GRAND STAKE ink tint
+        slate: ink, zinc: ink, gray: ink, 
+
         // Flat / base colors (regular buttons)
         background: "hsl(var(--background) / <alpha-value>)",
         foreground: "hsl(var(--foreground) / <alpha-value>)",
@@ -89,6 +94,7 @@ export default {
       },
       fontFamily: {
         sans: ["var(--font-sans)"],
+        display: ["var(--font-display)"],
         serif: ["var(--font-serif)"],
         mono: ["var(--font-mono)"],
       },

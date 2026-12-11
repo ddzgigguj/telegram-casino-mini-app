@@ -22,7 +22,7 @@ const POKER_REACTIONS = [
   { id: "star", icon: Star, color: "text-yellow-300", labelKey: "reactionWow" },
   { id: "coins", icon: Coins, color: "text-amber-400", labelKey: "bonus" },
   { id: "trophy", icon: Trophy, color: "text-yellow-500", labelKey: "reactionTrophy" },
-  { id: "zap", icon: Zap, color: "text-cyan-400", labelKey: "reactionZap" },
+  { id: "zap", icon: Zap, color: "text-amber-400", labelKey: "reactionZap" },
   { id: "clock", icon: Clock, color: "text-blue-400", labelKey: "reactionTime" },
   { id: "dice", icon: Dice1, color: "text-purple-400", labelKey: "reactionLuck" },
   { id: "ban", icon: Ban, color: "text-red-500", labelKey: "reactionStop" },
@@ -166,7 +166,7 @@ function PlayerSeat({ player, position, isMe, maxSeats, isSitOut = false, player
         style={positionStyle as any}
       >
         <div 
-          className="w-12 h-12 rounded-full bg-slate-900/60 border-2 border-dashed border-slate-600/50 flex items-center justify-center cursor-pointer hover:bg-slate-800/60 hover:border-cyan-500/50 transition-colors"
+          className="w-12 h-12 rounded-full bg-slate-900/60 border-2 border-dashed border-slate-600/50 flex items-center justify-center cursor-pointer hover:bg-slate-800/60 hover:border-amber-500/50 transition-colors"
           onClick={() => onSeatClick?.(position)}
           data-testid={`button-seat-${position}`}
         >
@@ -235,7 +235,7 @@ function PlayerSeat({ player, position, isMe, maxSeats, isSitOut = false, player
           className={`relative z-10 w-14 h-14 rounded-full overflow-hidden border-3 ${
             player.isFolded ? "border-slate-600 opacity-40" : 
             player.isCurrentTurn ? "border-yellow-400 ring-2 ring-yellow-400/50" :
-            isMe ? "border-cyan-400" : "border-blue-400"
+            isMe ? "border-amber-400" : "border-blue-400"
           } shadow-lg`}
           animate={player.isCurrentTurn ? {
             boxShadow: ["0 0 0 0 rgba(250, 204, 21, 0)", "0 0 0 8px rgba(250, 204, 21, 0.4)", "0 0 0 0 rgba(250, 204, 21, 0)"]
@@ -276,7 +276,7 @@ function PlayerSeat({ player, position, isMe, maxSeats, isSitOut = false, player
         )}
       </div>
 
-      <div className={`mt-1 px-2 py-1 rounded-lg ${isMe ? "bg-gradient-to-r from-cyan-600 to-cyan-700" : "bg-gradient-to-r from-blue-600 to-blue-700"} min-w-[60px] text-center shadow-lg border ${isMe ? "border-cyan-400/30" : "border-blue-400/30"}`}>
+      <div className={`mt-1 px-2 py-1 rounded-lg ${isMe ? "bg-gradient-to-r from-amber-600 to-amber-700" : "bg-gradient-to-r from-blue-600 to-blue-700"} min-w-[60px] text-center shadow-lg border ${isMe ? "border-amber-400/30" : "border-blue-400/30"}`}>
         <div className="text-[10px] text-white/90 font-medium truncate max-w-[70px]">
           {truncateName(player.odejsname || "Player", 9)}
         </div>
@@ -851,13 +851,13 @@ export function PokerTable({
               onClick={() => setShowTableInfo(true)}
               data-testid="button-info"
             >
-              <Info className="w-4 h-4 text-cyan-400" />
+              <Info className="w-4 h-4 text-amber-400" />
             </Button>
           </div>
 
           <div className="flex items-center gap-2">
             <span className="text-white text-sm font-medium">{tableName}</span>
-            <span className="text-cyan-400 text-xs">${smallBlind}/${bigBlind}</span>
+            <span className="text-amber-400 text-xs">${smallBlind}/${bigBlind}</span>
           </div>
 
           <div className="flex items-center gap-2">
@@ -872,7 +872,7 @@ export function PokerTable({
               data-testid="button-sound-toggle"
             >
               {settings.soundEnabled ? (
-                <Volume2 className="w-4 h-4 text-cyan-400" />
+                <Volume2 className="w-4 h-4 text-amber-400" />
               ) : (
                 <VolumeX className="w-4 h-4 text-slate-500" />
               )}
@@ -899,7 +899,7 @@ export function PokerTable({
                   }}
                   className={`flex-shrink-0 flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium transition-all ${
                     table.tableId === tableId
-                      ? "bg-cyan-600 text-white shadow-lg"
+                      ? "bg-amber-600 text-white shadow-lg"
                       : table.isMyTurn
                       ? "bg-yellow-500/20 text-yellow-300 border border-yellow-500/50 animate-pulse"
                       : "bg-slate-800/60 text-slate-400 hover:bg-slate-700/60"
@@ -935,15 +935,15 @@ export function PokerTable({
               <defs>
                 {/* Blue winter table gradient */}
                 <linearGradient id="tableGradient" x1="0%" y1="0%" x2="0%" y2="100%">
-                  <stop offset="0%" stopColor="#1e3a5f" />
-                  <stop offset="50%" stopColor="#152a45" />
-                  <stop offset="100%" stopColor="#0f2035" />
+                  <stop offset="0%" stopColor="#0f6b4d" />
+                  <stop offset="50%" stopColor="#0a4a37" />
+                  <stop offset="100%" stopColor="#072a22" />
                 </linearGradient>
                 {/* Dark navy border */}
                 <linearGradient id="borderGradient" x1="0%" y1="0%" x2="0%" y2="100%">
-                  <stop offset="0%" stopColor="#0d1f33" />
-                  <stop offset="50%" stopColor="#081524" />
-                  <stop offset="100%" stopColor="#050d16" />
+                  <stop offset="0%" stopColor="#3a2470" />
+                  <stop offset="50%" stopColor="#24164a" />
+                  <stop offset="100%" stopColor="#140b2a" />
                 </linearGradient>
                 {/* LED glow effect */}
                 <filter id="ledGlow" x="-50%" y="-50%" width="200%" height="200%">
@@ -958,14 +958,14 @@ export function PokerTable({
                 </filter>
                 {/* Animated LED gradient */}
                 <linearGradient id="ledGradient" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stopColor="#00d4ff">
-                    <animate attributeName="stop-color" values="#00d4ff;#00ff88;#00d4ff" dur="3s" repeatCount="indefinite"/>
+                  <stop offset="0%" stopColor="#ffce6b">
+                    <animate attributeName="stop-color" values="#ffce6b;#3df0a2;#ffce6b" dur="3s" repeatCount="indefinite"/>
                   </stop>
-                  <stop offset="50%" stopColor="#00ff88">
-                    <animate attributeName="stop-color" values="#00ff88;#00d4ff;#00ff88" dur="3s" repeatCount="indefinite"/>
+                  <stop offset="50%" stopColor="#3df0a2">
+                    <animate attributeName="stop-color" values="#3df0a2;#ffce6b;#3df0a2" dur="3s" repeatCount="indefinite"/>
                   </stop>
-                  <stop offset="100%" stopColor="#00d4ff">
-                    <animate attributeName="stop-color" values="#00d4ff;#00ff88;#00d4ff" dur="3s" repeatCount="indefinite"/>
+                  <stop offset="100%" stopColor="#ffce6b">
+                    <animate attributeName="stop-color" values="#ffce6b;#3df0a2;#ffce6b" dur="3s" repeatCount="indefinite"/>
                   </stop>
                 </linearGradient>
               </defs>
@@ -980,17 +980,17 @@ export function PokerTable({
               <ellipse cx="100" cy="160" rx="85" ry="140" fill="url(#tableGradient)" />
               
               {/* Inner decorative ring */}
-              <ellipse cx="100" cy="160" rx="75" ry="125" fill="none" stroke="#1a4060" strokeWidth="1" opacity="0.5" />
+              <ellipse cx="100" cy="160" rx="75" ry="125" fill="none" stroke="#e9b64e" strokeWidth="1" opacity="0.5" />
               
               {/* Subtle inner glow line */}
-              <ellipse cx="100" cy="160" rx="78" ry="130" fill="none" stroke="#00d4ff" strokeWidth="0.5" opacity="0.3" />
+              <ellipse cx="100" cy="160" rx="78" ry="130" fill="none" stroke="#ffce6b" strokeWidth="0.5" opacity="0.3" />
               
               {/* Table logo */}
-              <text x="100" y="150" textAnchor="middle" fill="#4a7a9f" fontSize="14" fontWeight="bold" fontFamily="'Arial', sans-serif" opacity="0.4">
-                PAPA
+              <text x="100" y="150" textAnchor="middle" fill="#f3cf7c" fontSize="14" fontWeight="bold" fontFamily="Unbounded Variable, sans-serif" opacity="0.4">
+                GRAND
               </text>
-              <text x="100" y="168" textAnchor="middle" fill="#4a7a9f" fontSize="14" fontWeight="bold" fontFamily="'Arial', sans-serif" opacity="0.4">
-                POKER
+              <text x="100" y="168" textAnchor="middle" fill="#f3cf7c" fontSize="14" fontWeight="bold" fontFamily="Unbounded Variable, sans-serif" opacity="0.4">
+                STAKE
               </text>
             </svg>
 
@@ -1003,7 +1003,7 @@ export function PokerTable({
                   transition={{ type: "spring", stiffness: 300, damping: 20 }}
                   className="absolute top-[28%] left-[30%] -translate-x-1/2 flex flex-col items-center z-20"
                 >
-                  <div className="flex items-center gap-2 bg-black/50 px-3 py-1.5 rounded-full backdrop-blur-sm border border-cyan-500/30">
+                  <div className="flex items-center gap-2 bg-black/50 px-3 py-1.5 rounded-full backdrop-blur-sm border border-amber-500/30">
                     <div className="flex -space-x-1">
                       <div className="w-4 h-4 rounded-full bg-gradient-to-br from-yellow-400 to-yellow-600 border border-yellow-300 shadow-md" />
                       <div className="w-4 h-4 rounded-full bg-gradient-to-br from-red-400 to-red-600 border border-red-300 shadow-md" />
@@ -1011,7 +1011,7 @@ export function PokerTable({
                     </div>
                     <motion.span 
                       className="text-white font-bold text-base"
-                      animate={{ textShadow: ["0 0 8px #00d4ff", "0 0 16px #00d4ff", "0 0 8px #00d4ff"] }}
+                      animate={{ textShadow: ["0 0 8px #ffce6b", "0 0 16px #ffce6b", "0 0 8px #ffce6b"] }}
                       transition={{ duration: 2, repeat: Infinity }}
                     >
                       ${gameState.pot.toFixed(2)}
@@ -1139,7 +1139,7 @@ export function PokerTable({
             {/* Hand Strength Label */}
             {myPlayer?.handStrength && (
               <div className="text-center">
-                <span className="px-3 py-1 bg-cyan-500/20 border border-cyan-500/50 rounded-full text-sm text-cyan-400 font-medium">
+                <span className="px-3 py-1 bg-amber-500/20 border border-amber-500/50 rounded-full text-sm text-amber-400 font-medium">
                   {myPlayer.handStrength}
                 </span>
               </div>
@@ -1233,7 +1233,7 @@ export function PokerTable({
 
               <Button
                 onClick={() => sendAction(gameState?.currentBet === 0 ? "bet" : "raise", betAmount)}
-                className="text-sm font-medium bg-cyan-600 hover:bg-cyan-700 active:scale-95 transition-transform"
+                className="text-sm font-medium bg-amber-600 hover:bg-amber-700 active:scale-95 transition-transform"
                 data-testid="button-raise"
               >
                 {gameState?.currentBet === 0 ? t("bet") : t("raise")}
@@ -1261,7 +1261,7 @@ export function PokerTable({
             {/* Hand Strength Label when waiting */}
             {myPlayer?.handStrength && (
               <div className="text-center">
-                <span className="px-3 py-1 bg-cyan-500/20 border border-cyan-500/50 rounded-full text-sm text-cyan-400 font-medium">
+                <span className="px-3 py-1 bg-amber-500/20 border border-amber-500/50 rounded-full text-sm text-amber-400 font-medium">
                   {myPlayer.handStrength}
                 </span>
               </div>
@@ -1283,7 +1283,7 @@ export function PokerTable({
                   data-testid="button-sound-bottom"
                 >
                   {settings.soundEnabled ? (
-                    <Volume2 className="w-4 h-4 text-cyan-400" />
+                    <Volume2 className="w-4 h-4 text-amber-400" />
                   ) : (
                     <VolumeX className="w-4 h-4 text-slate-500" />
                   )}
@@ -1320,7 +1320,7 @@ export function PokerTable({
                 }
               }}
               className={`text-xs ${myPlayer?.isSittingOut 
-                ? "text-cyan-400 border-cyan-400/50 hover:bg-cyan-500/10 bg-cyan-500/10" 
+                ? "text-amber-400 border-amber-400/50 hover:bg-amber-500/10 bg-amber-500/10" 
                 : "text-yellow-400 border-yellow-400/50 hover:bg-yellow-500/10 bg-yellow-500/10"}`}
               data-testid="button-sit-out"
             >
@@ -1405,7 +1405,7 @@ export function PokerTable({
                 {t("cancel")}
               </Button>
               <Button
-                className="flex-1 h-11 bg-cyan-600 hover:bg-cyan-700"
+                className="flex-1 h-11 bg-amber-600 hover:bg-amber-700"
                 onClick={handleBuyIn}
                 disabled={buyInAmount > balance}
               >
@@ -1422,7 +1422,7 @@ export function PokerTable({
           <motion.div 
             initial={{ scale: 0.8, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
-            className="bg-zinc-900/95 rounded-xl p-6 w-full max-w-sm space-y-4 border-2 border-cyan-500 shadow-2xl"
+            className="bg-zinc-900/95 rounded-xl p-6 w-full max-w-sm space-y-4 border-2 border-amber-500 shadow-2xl"
           >
             <div className="text-center">
               <h2 className="text-xl font-bold text-white mb-2">{t("runItTwice")}?</h2>
@@ -1430,8 +1430,8 @@ export function PokerTable({
               
               {/* Countdown Timer */}
               <div className="mt-3 flex justify-center">
-                <div className="w-16 h-16 rounded-full bg-cyan-500/20 border-2 border-cyan-500 flex items-center justify-center">
-                  <span className="text-cyan-400 font-bold text-2xl">
+                <div className="w-16 h-16 rounded-full bg-amber-500/20 border-2 border-amber-500 flex items-center justify-center">
+                  <span className="text-amber-400 font-bold text-2xl">
                     {Math.max(0, Math.ceil((gameState.runItTwice.deadline - Date.now()) / 1000))}
                   </span>
                 </div>
@@ -1520,7 +1520,7 @@ export function PokerTable({
                 <>
                   {/* Board 1 */}
                   <div className="border-b border-zinc-600 pb-3">
-                    <div className="text-cyan-400 font-bold text-sm mb-2">{t("board")} 1</div>
+                    <div className="text-amber-400 font-bold text-sm mb-2">{t("board")} 1</div>
                     <div className="flex gap-1 justify-center mb-2">
                       {gameState.communityCards.map((card, i) => (
                         <PlayingCard key={i} card={card} size="md" />
@@ -1529,7 +1529,7 @@ export function PokerTable({
                     {gameState.winners.map((winner, idx) => (
                       <div key={idx} className="space-y-1">
                         <div className="text-white font-bold text-sm">{winner.username}</div>
-                        <div className="text-cyan-400 font-medium text-xs">{winner.handDescription}</div>
+                        <div className="text-amber-400 font-medium text-xs">{winner.handDescription}</div>
                         <div className="text-yellow-400 text-lg font-bold">+${winner.amountWon.toFixed(2)}</div>
                       </div>
                     ))}
@@ -1567,7 +1567,7 @@ export function PokerTable({
                           <PlayingCard key={i} card={card} size="md" />
                         ))}
                       </div>
-                      <div className="text-cyan-400 font-medium text-xs">{winner.handDescription}</div>
+                      <div className="text-amber-400 font-medium text-xs">{winner.handDescription}</div>
                       <div className="text-yellow-400 text-lg font-bold">+${winner.amountWon.toFixed(2)}</div>
                     </div>
                   ))}
@@ -1613,7 +1613,7 @@ export function PokerTable({
             <div className="text-center">
               <h2 className="text-xl font-bold text-white">{t("rebuy")}</h2>
               <p className="text-zinc-400 text-sm mt-1">{t("yourStack")}: ${chipStack.toFixed(2)}</p>
-              <p className="text-cyan-400 text-xs">{t("tableLimit")}: ${maxBuyIn.toFixed(2)}</p>
+              <p className="text-amber-400 text-xs">{t("tableLimit")}: ${maxBuyIn.toFixed(2)}</p>
               {kickCountdown !== null && (
                 <div className="mt-2 flex items-center justify-center gap-2">
                   <div className="w-8 h-8 rounded-full bg-red-500/20 border border-red-500 flex items-center justify-center">
@@ -1673,7 +1673,7 @@ export function PokerTable({
                 {t("leave")}
               </Button>
               <Button
-                className="flex-1 h-11 bg-cyan-600 hover:bg-cyan-700"
+                className="flex-1 h-11 bg-amber-600 hover:bg-amber-700"
                 onClick={handleRebuy}
                 disabled={rebuyAmount > balance || chipStack >= maxBuyIn || rebuyAmount > (maxBuyIn - chipStack)}
                 data-testid="button-rebuy"
@@ -1755,7 +1755,7 @@ export function PokerTable({
                   }}
                   data-testid="menu-table-info"
                 >
-                  <Info className="w-5 h-5 text-cyan-400" />
+                  <Info className="w-5 h-5 text-amber-400" />
                   <span>{t("tableInfo")}</span>
                 </button>
                 
@@ -1791,7 +1791,7 @@ export function PokerTable({
                     // Share placeholder
                     if (navigator.share) {
                       navigator.share({
-                        title: "Papa Poker",
+                        title: "GRAND STAKE",
                         text: `${t("joinTable")} ${tableName}!`,
                         url: window.location.href,
                       });
@@ -1828,11 +1828,11 @@ export function PokerTable({
               exit={{ scale: 0.9, opacity: 0 }}
               className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-80 max-w-[90vw] bg-gradient-to-b from-slate-900 to-slate-950 rounded-2xl z-50 shadow-2xl border border-slate-700/50 overflow-hidden"
             >
-              <div className="bg-gradient-to-r from-cyan-600 to-blue-600 p-4">
+              <div className="bg-gradient-to-r from-amber-600 to-blue-600 p-4">
                 <div className="flex items-center justify-between">
                   <div>
                     <h2 className="text-white font-bold text-lg">{tableName}</h2>
-                    <span className="text-cyan-200 text-sm">{t("holdem")} • {t("noLimit")}</span>
+                    <span className="text-amber-200 text-sm">{t("holdem")} • {t("noLimit")}</span>
                   </div>
                   <Button
                     variant="ghost"
@@ -1869,13 +1869,13 @@ export function PokerTable({
                 </div>
                 <div className="flex justify-between py-2">
                   <span className="text-slate-400">{t("playersNow")}</span>
-                  <span className="text-cyan-400 font-medium">{playersCount}/{maxSeats}</span>
+                  <span className="text-amber-400 font-medium">{playersCount}/{maxSeats}</span>
                 </div>
               </div>
               
               <div className="p-4 bg-slate-800/50">
                 <Button
-                  className="w-full bg-cyan-600 hover:bg-cyan-700"
+                  className="w-full bg-amber-600 hover:bg-amber-700"
                   onClick={() => setShowTableInfo(false)}
                 >
                   {t("close")}
@@ -1947,13 +1947,13 @@ export function PokerTable({
                 
                 <div className="flex items-center justify-between py-2">
                   <div className="flex items-center gap-3">
-                    <Zap className={`w-5 h-5 ${vibrationEnabled ? "text-cyan-400" : "text-slate-500"}`} />
+                    <Zap className={`w-5 h-5 ${vibrationEnabled ? "text-amber-400" : "text-slate-500"}`} />
                     <span className="text-white">{t("vibration")}</span>
                   </div>
                   <button
                     onClick={() => setVibrationEnabled(!vibrationEnabled)}
                     className={`relative w-12 h-7 rounded-full transition-colors ${
-                      vibrationEnabled ? "bg-cyan-500" : "bg-slate-600"
+                      vibrationEnabled ? "bg-amber-500" : "bg-slate-600"
                     }`}
                     data-testid="toggle-vibration"
                   >

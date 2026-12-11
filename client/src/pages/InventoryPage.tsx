@@ -51,7 +51,7 @@ export function InventoryPage({ onOpenWallet }: { onOpenWallet: () => void }) {
     <div className="px-3 pt-3 pb-28 space-y-3" data-testid="page-inventory">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-xl font-black">Мои предметы</h1>
+          <h1 className="font-display text-xl font-extrabold">Мои предметы</h1>
           <div className="text-xs text-muted-foreground flex items-center gap-1">Стоимость: <Stars value={total} className="text-xs" iconClass="w-3 h-3" /></div>
         </div>
         <button onClick={() => refresh.mutate()} disabled={refresh.isPending} className="h-9 px-3 rounded-lg panel-soft text-xs font-semibold flex items-center gap-1.5">
@@ -60,7 +60,7 @@ export function InventoryPage({ onOpenWallet }: { onOpenWallet: () => void }) {
       </div>
 
       <div className="panel p-3 flex items-center gap-3">
-        <div className="w-10 h-10 rounded-xl bg-indigo-500/20 flex items-center justify-center flex-shrink-0"><Send className="w-5 h-5 text-indigo-300" /></div>
+        <div className="w-10 h-10 rounded-xl bg-[#8a68ff]/20 flex items-center justify-center flex-shrink-0"><Send className="w-5 h-5 text-[#c9b8ff]" /></div>
         <div className="flex-1 text-xs text-muted-foreground">
           {info?.enabled && info.accountUsername ? (
             <>Отправьте NFT-подарок из Telegram на аккаунт <b className="text-foreground">@{info.accountUsername}</b> — он появится здесь.</>
@@ -81,7 +81,7 @@ export function InventoryPage({ onOpenWallet }: { onOpenWallet: () => void }) {
       ) : (
         <div className="grid grid-cols-2 gap-2.5">
           {items.map((i) => (
-            <div key={i.id} className="panel p-2.5 flex flex-col items-center text-center">
+            <div key={i.id} className="panel p-2.5 flex flex-col items-center text-center bg-[radial-gradient(circle_at_50%_30%,rgba(138,104,255,.25),transparent_65%)]">
               <GiftImage src={i.imageUrl} alt={i.name} className="w-20 h-20" />
               <div className="text-sm font-semibold truncate w-full mt-1">{i.name}{i.number ? ` #${i.number}` : ""}</div>
               {i.model && <div className="text-[10px] text-muted-foreground truncate w-full">{i.model}</div>}

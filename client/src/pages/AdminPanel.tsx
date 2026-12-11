@@ -2211,7 +2211,7 @@ export default function AdminPanel({ onBack }: AdminPanelProps) {
                   </label>
                   <div className="space-y-3">
                     <textarea
-                      placeholder="🎰 *Papa Casino ждёт вас!*&#10;&#10;💰 Огромные выигрыши каждый день!&#10;🔥 Не упустите свой шанс!&#10;&#10;👇 Нажмите чтобы начать играть:"
+                      placeholder="🎰 *GRAND STAKE ждёт вас!*&#10;&#10;💰 Огромные выигрыши каждый день!&#10;🔥 Не упустите свой шанс!&#10;&#10;👇 Нажмите чтобы начать играть:"
                       value={broadcastMessage}
                       onChange={(e) => setBroadcastMessage(e.target.value)}
                       className="w-full h-32 p-3 bg-zinc-800 border border-zinc-700 rounded-lg text-sm resize-none"

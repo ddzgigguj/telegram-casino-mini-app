@@ -32,7 +32,7 @@ export function GiftImage({ src, alt, className = "w-16 h-16" }: { src: string |
   const [failed, setFailed] = useState(false);
   if (!src || failed) {
     return (
-      <div className={`${className} flex items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500/30 to-amber-400/20`}>
+      <div className={`${className} flex items-center justify-center rounded-xl bg-gradient-to-br from-violet-500/30 to-amber-400/20`}>
         <Gift className="w-1/2 h-1/2 text-amber-300" />
       </div>
     );

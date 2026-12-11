@@ -41,7 +41,7 @@ const promoSlides: PromoSlide[] = [
   {
     id: "crash",
     gameType: "crash",
-    title: { en: "CRASH X1000", ru: "CRASH X1000" },
+    title: { en: "CRASH X1000", ru: "РАКЕТА ×1000" },
     subtitle: { en: "Catch the multiplier before it crashes!", ru: "Поймай множитель пока не упал!" },
     cta: { en: "TRY LUCK", ru: "ИСПЫТАТЬ УДАЧУ" },
     image: crashBanner,
@@ -52,7 +52,7 @@ const promoSlides: PromoSlide[] = [
     id: "slots",
     gameType: "luxe",
     title: { en: "MEGA JACKPOT", ru: "МЕГА ДЖЕКПОТ" },
-    subtitle: { en: "$50,000+ progressive jackpot waiting!", ru: "Прогрессивный джекпот $50,000+ ждёт!" },
+    subtitle: { en: "Up to 100,000 ★ progressive jackpot!", ru: "Прогрессивный джекпот до 100 000 ★ ждёт!" },
     cta: { en: "SPIN NOW", ru: "КРУТИТЬ" },
     image: jackpotBanner,
     overlayGradient: "from-purple-900/80 via-violet-900/40 to-transparent",
@@ -75,8 +75,8 @@ const promoSlides: PromoSlide[] = [
     subtitle: { en: "Get back 35% of your losses every week", ru: "Возврат 35% от проигрыша каждую неделю" },
     cta: { en: "LEARN MORE", ru: "ПОДРОБНЕЕ" },
     image: cashbackBanner,
-    overlayGradient: "from-cyan-900/80 via-teal-900/40 to-transparent",
-    accentColor: "text-cyan-300",
+    overlayGradient: "from-amber-900/80 via-teal-900/40 to-transparent",
+    accentColor: "text-amber-300",
   },
   {
     id: "vip",

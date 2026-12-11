@@ -92,14 +92,33 @@ function CollectionsCard() {
   const { toast } = useToast();
   const { data: rows = [] } = useQuery<AdminCollection[]>({ queryKey: COLLECTIONS_KEY });
   const [drafts, setDrafts] = useState<Record<string, { price: string; image: string; active: boolean }>>({});
-  const [newName, setNewName] = useState("");
+  const emptyNew = { name: "", price: "", image: "" };
+  const [draftNew, setDraftNew] = useState(emptyNew);
 
   const save = useMutation({
     mutationFn: async (body: { id?: string; name: string; priceStars: number; imageUrl: string | null; isActive: boolean }) =>
       (await apiRequest("POST", "/api/admin/gifts/collections", body)).json(),
-    onSuccess: () => { invalidateAll(); toast({ title: "Сохранено" }); },
-    onError: (e) => toast({ title: "Ошибка", description: apiErrorText(e), variant: "destructive" }),
+    onSuccess: (_row, body) => {
+      invalidateAll();
+      if (body.id) {
+        const id = body.id;
+        setDrafts(({ [id]: _saved, ...rest }) => rest);
+        toast({ title: "Сохранено" });
+      } else {
+        // The form is cleared only after the server accepted the NFT, so the next one can be typed right away
+        setDraftNew(emptyNew);
+        toast({ title: `NFT «${body.name}» добавлен` });
+      }
+    },
+    onError: (e) => toast({ title: "Не получилось", description: apiErrorText(e), variant: "destructive" }),
   });
+
+  const addNew = () => {
+    const name = draftNew.name.trim();
+    if (!name || save.isPending) return;
+    const priceStars = Math.max(0, Number(draftNew.price) || 0);
+    save.mutate({ name, priceStars, imageUrl: draftNew.image.trim() || null, isActive: priceStars > 0 });
+  };
 
   const draftOf = (c: AdminCollection) => drafts[c.id] ?? { price: String(c.priceStars), image: c.imageUrl ?? "", active: c.isActive };
   const setDraft = (c: AdminCollection, patch: Partial<{ price: string; image: string; active: boolean }>) =>
@@ -135,15 +154,17 @@ function CollectionsCard() {
             </div>
           );
         })}
-        <div className="flex gap-2">
-          <Input placeholder="Новая коллекция (например Plush Pepe)" value={newName} onChange={(e) => setNewName(e.target.value)} />
-          <Button
-            disabled={!newName.trim() || save.isPending}
-            onClick={() => { save.mutate({ name: newName.trim(), priceStars: 0, imageUrl: null, isActive: false }); setNewName(""); }}
-          >
-            <Plus className="w-4 h-4" />
+        <form className="rounded-xl border border-primary/30 p-3 space-y-2" onSubmit={(e) => { e.preventDefault(); addNew(); }}>
+          <div className="text-sm font-semibold">Добавить NFT</div>
+          <Input placeholder="Название, например Plush Pepe" maxLength={64} value={draftNew.name} onChange={(e) => setDraftNew({ ...draftNew, name: e.target.value })} data-testid="input-new-nft" />
+          <div className="flex gap-2">
+            <Input className="w-28" type="number" min={0} placeholder="Цена ★" value={draftNew.price} onChange={(e) => setDraftNew({ ...draftNew, price: e.target.value })} data-testid="input-new-nft-price" />
+            <Input placeholder="URL картинки (необязательно)" value={draftNew.image} onChange={(e) => setDraftNew({ ...draftNew, image: e.target.value })} />
+          </div>
+          <Button type="submit" className="w-full" disabled={!draftNew.name.trim() || save.isPending} data-testid="button-add-nft">
+            <Plus className="w-4 h-4 mr-1" /> {save.isPending ? "Добавляем…" : "Добавить NFT"}
           </Button>
-        </div>
+        </form>
       </CardContent>
     </Card>
   );

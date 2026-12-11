@@ -332,12 +332,12 @@ export function MinedropGame({ balance, onBalanceChange, onBack }: MinedropGameP
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#0b1020]" data-testid="page-minedrop">
+    <div className="min-h-screen flex flex-col bg-[#0f0821]" data-testid="page-minedrop">
       <GameHeader title="Шахта" balance={balance} onBack={onBack} gameType="minedrop" schemaGameType="minedrop" />
 
       {/* Scene */}
-      <motion.div animate={shake} className="relative flex-1 overflow-hidden" style={{ background: "linear-gradient(#5aaef0 0%, #8ccdfb 55%, #a9dcff 100%)" }}>
-        <Clouds />
+      <motion.div animate={shake} className="relative flex-1 overflow-hidden" style={{ background: "radial-gradient(90% 60% at 50% 20%, #2b5fa8 0%, #1b2a6b 40%, #120a2b 100%)" }}>
+        <CaveGlow />
         {inBonus && (
           <div className="absolute top-2 inset-x-0 flex justify-center z-20">
             <div className="px-3 py-1 rounded-md bg-[#3b1d6e]/90 border-2 border-[#b36bff] text-white text-xs font-black tracking-wide shadow-lg">
@@ -348,7 +348,7 @@ export function MinedropGame({ balance, onBalanceChange, onBack }: MinedropGameP
 
         <div ref={boardRef} className="relative mx-auto pt-9 pb-3" style={{ width: cell * COLS + 24 }}>
           {/* Inventory */}
-          <div className="mx-auto p-1.5 rounded-sm" style={{ width: cell * COLS + 12, background: "#c6c6c6", boxShadow: "inset 3px 3px 0 #ffffff, inset -3px -3px 0 #555555" }}>
+          <div className="mx-auto p-1.5 rounded-sm" style={{ width: cell * COLS + 12, background: "#3a2470", boxShadow: "inset 3px 3px 0 #8a68ff, inset -3px -3px 0 #1b0f3a, 0 8px 20px rgba(0,0,0,.4)" }}>
             <div className="grid" style={{ gridTemplateColumns: `repeat(${COLS}, ${cell}px)` }}>
               {inventory.map((row, r) => row.map((symbol, c) => {
                 const key = `${r}-${c}`;
@@ -357,7 +357,7 @@ export function MinedropGame({ balance, onBalanceChange, onBack }: MinedropGameP
                     key={key}
                     ref={(el) => { slotRefs.current[r * COLS + c] = el; }}
                     className="relative flex items-center justify-center"
-                    style={{ width: cell, height: cell, background: "#8b8b8b", boxShadow: "inset 2px 2px 0 #373737, inset -2px -2px 0 #ffffff" }}
+                    style={{ width: cell, height: cell, background: "#22164a", boxShadow: "inset 2px 2px 0 #120a2b, inset -2px -2px 0 #4a3390" }}
                   >
                     <AnimatePresence>
                       {symbol !== EMPTY && (
@@ -452,15 +452,15 @@ export function MinedropGame({ balance, onBalanceChange, onBack }: MinedropGameP
 
         {/* Grass + dirt */}
         <div className="relative">
-          <div className="h-3 bg-[#5fae3c] border-t-4 border-[#7fd257]" />
-          <div className="h-10 bg-[#a0622d]" style={{ backgroundImage: "radial-gradient(#7d4a20 2px, transparent 2px)", backgroundSize: "14px 14px" }} />
+          <div className="h-3 bg-[#4a3390] border-t-4 border-[#8a68ff]" />
+          <div className="h-10 bg-[#24164a]" style={{ backgroundImage: "radial-gradient(#5ff0ff 1.5px, transparent 2px), radial-gradient(#3a2470 2px, transparent 2px)", backgroundSize: "38px 22px, 14px 14px" }} />
           {/* Win bar */}
           <div className="absolute inset-x-0 top-1 flex justify-center">
             <motion.div
               key={Math.round(displayWin)}
               animate={{ scale: [1.06, 1] }}
-              className="px-4 py-1 min-w-[150px] text-center text-white font-black text-lg tabular-nums"
-              style={{ background: "#7a7a7a", boxShadow: "inset 2px 2px 0 #b5b5b5, inset -2px -2px 0 #3d3d3d", textShadow: "2px 2px 0 #2b2b2b" }}
+              className="px-4 py-1 min-w-[150px] text-center font-black text-lg tabular-nums"
+              style={{ background: "linear-gradient(180deg,#ffe7a6,#fbbf45 45%,#ef9a26)", color: "#3a1c02", borderRadius: 12, boxShadow: "inset 0 1.5px 0 #fff6da, inset 0 -3px 0 #c36d10", fontFamily: "var(--font-display)" }}
             >
               {formatStars(displayWin)} ★
             </motion.div>
@@ -469,9 +469,9 @@ export function MinedropGame({ balance, onBalanceChange, onBack }: MinedropGameP
       </motion.div>
 
       {/* Controls */}
-      <div className="bg-[#1d2a1a] border-t-4 border-[#2f4a26] px-3 pt-3 pb-5 space-y-3">
+      <div className="gs-dock space-y-3">
         <div className="flex items-center justify-between gap-2">
-          <button onClick={() => setModal("info")} className="w-11 h-11 rounded-full bg-black/40 flex items-center justify-center text-white"><Info className="w-5 h-5" /></button>
+          <button onClick={() => setModal("info")} className="w-11 h-11 rounded-full bg-[#2a1c4c] flex items-center justify-center text-white"><Info className="w-5 h-5" /></button>
           <button
             onClick={() => { if (!busy && !inBonus) { sfx.click(); setModal("buy"); } }}
             disabled={busy || inBonus}
@@ -484,7 +484,7 @@ export function MinedropGame({ balance, onBalanceChange, onBack }: MinedropGameP
             whileTap={{ scale: 0.92 }}
             onClick={() => void spin(false)}
             disabled={busy || inBonus}
-            className="w-[72px] h-[72px] rounded-full bg-gradient-to-b from-[#f4f4f4] to-[#bdbdbd] border-4 border-[#6b6b6b] flex items-center justify-center text-[#2b2b2b] disabled:opacity-60 shadow-[0_4px_0_#3d3d3d]"
+            className="w-[72px] h-[72px] rounded-full gold-btn flex items-center justify-center text-[#3a1c02] disabled:opacity-60 shadow-[0_6px_18px_rgba(246,189,74,.35)]"
             data-testid="button-spin"
           >
             <RotateCw className={`w-8 h-8 ${busy ? "animate-spin" : ""}`} strokeWidth={3} />
@@ -492,14 +492,14 @@ export function MinedropGame({ balance, onBalanceChange, onBack }: MinedropGameP
           <button
             onClick={() => { sfx.click(); setAutoSpin((v) => !v); }}
             disabled={inBonus}
-            className={`w-11 h-11 rounded-full flex items-center justify-center ${autoSpin ? "bg-amber-400 text-black" : "bg-black/40 text-white"}`}
+            className={`w-11 h-11 rounded-full flex items-center justify-center ${autoSpin ? "bg-amber-400 text-black" : "bg-[#2a1c4c] text-white"}`}
             data-testid="button-auto"
           >
             <Repeat className="w-5 h-5" />
           </button>
           <button
             onClick={() => { if (!busy && !inBonus) { sfx.click(); setExtraChance((v) => !v); } }}
-            className={`w-11 h-11 rounded-full flex items-center justify-center ${extraChance ? "bg-cyan-400 text-black" : "bg-black/40 text-white"}`}
+            className={`w-11 h-11 rounded-full flex items-center justify-center ${extraChance ? "bg-amber-400 text-black" : "bg-[#2a1c4c] text-white"}`}
             title="Шанс бонуса ×5 (ставка ×3)"
             data-testid="button-extra"
           >
@@ -508,17 +508,17 @@ export function MinedropGame({ balance, onBalanceChange, onBack }: MinedropGameP
         </div>
 
         <div className="grid grid-cols-2 gap-2">
-          <div className="rounded-lg bg-black/40 px-3 py-1.5">
+          <div className="rounded-2xl bg-[#0d0720] px-3 py-1.5">
             <div className="text-[10px] uppercase text-white/50">Баланс</div>
             <div className="text-white font-bold tabular-nums">{formatStars(balance)} ★</div>
           </div>
-          <div className="rounded-lg bg-black/40 px-2 py-1.5 flex items-center gap-1">
-            <button onClick={() => changeBet(-1)} className="w-7 h-7 rounded bg-white/10 text-white flex items-center justify-center"><Minus className="w-4 h-4" /></button>
+          <div className="rounded-2xl bg-[#0d0720] px-2 py-1.5 flex items-center gap-1">
+            <button onClick={() => changeBet(-1)} className="w-8 h-8 rounded-lg bg-[#33235a] text-white flex items-center justify-center"><Minus className="w-4 h-4" /></button>
             <div className="flex-1 text-center">
               <div className="text-[10px] uppercase text-white/50">Ставка{extraChance ? " ×3" : ""}</div>
               <div className="text-white font-bold tabular-nums">{formatStars(cost)} ★</div>
             </div>
-            <button onClick={() => changeBet(1)} className="w-7 h-7 rounded bg-white/10 text-white flex items-center justify-center"><Plus className="w-4 h-4" /></button>
+            <button onClick={() => changeBet(1)} className="w-8 h-8 rounded-lg bg-[#33235a] text-white flex items-center justify-center"><Plus className="w-4 h-4" /></button>
           </div>
         </div>
       </div>
@@ -530,7 +530,7 @@ export function MinedropGame({ balance, onBalanceChange, onBack }: MinedropGameP
             <motion.div
               initial={{ scale: 0.8, y: 20 }} animate={{ scale: 1, y: 0 }}
               className="relative w-full max-w-sm p-4 text-white"
-              style={{ background: "#3b3b3b", boxShadow: "inset 3px 3px 0 #6b6b6b, inset -3px -3px 0 #1b1b1b" }}
+              style={{ background: "linear-gradient(180deg,#2a1c4c,#1c1236)", borderRadius: 22, boxShadow: "inset 0 1px 0 rgba(255,255,255,.15), 0 20px 50px rgba(0,0,0,.5)" }}
             >
               {(modal === "buy" || modal === "info") && (
                 <button className="absolute top-2 right-2 text-white/60" onClick={() => setModal(null)}><X className="w-5 h-5" /></button>
@@ -631,6 +631,21 @@ function FxView({ fx, cell }: { fx: Fx; cell: number }) {
         />
       ))}
     </>
+  );
+}
+
+function CaveGlow() {
+  const gems = [
+    { l: "6%", t: "14%", c: "#5ff0ff", s: 18 }, { l: "88%", t: "8%", c: "#ff63c3", s: 14 }, { l: "80%", t: "46%", c: "#ffce6b", s: 12 },
+    { l: "4%", t: "58%", c: "#8a68ff", s: 16 }, { l: "50%", t: "4%", c: "#3df0a2", s: 10 },
+  ];
+  return (
+    <div className="absolute inset-0 pointer-events-none overflow-hidden" aria-hidden="true">
+      {gems.map((g, i) => (
+        <motion.div key={i} className="absolute" style={{ left: g.l, top: g.t, width: g.s, height: g.s * 1.5, background: g.c, clipPath: "polygon(50% 0, 100% 35%, 50% 100%, 0 35%)", filter: `drop-shadow(0 0 8px ${g.c})` }}
+          animate={{ opacity: [0.45, 1, 0.45] }} transition={{ duration: 2.4 + i * 0.4, repeat: Infinity }} />
+      ))}
+    </div>
   );
 }
 

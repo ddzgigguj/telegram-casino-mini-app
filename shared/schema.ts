@@ -465,17 +465,17 @@ export const gamesConfig: GameConfig[] = [
 ];
 
 export const gameNamesRu: Record<GameType, string> = {
-  crash: "Краш",
+  crash: "Ракета",
   blackjack: "Блэкджек",
   mines: "Мины",
   dice: "Кости",
-  scissors: "Камень-Ножницы-Бумага",
-  turtle: "Черепашьи гонки",
+  scissors: "Цу-е-фа",
+  turtle: "Черепашьи бега",
   poker: "Покер",
   aviamasters: "Авиамастерс",
-  luxe: "The Luxe Slots",
+  luxe: "Люкс Слоты",
   egypt: "Сокровища Египта",
-  minedrop: "Minedrop",
+  minedrop: "Шахта",
 };
 
 export const gameDescriptionsRu: Record<GameType, string> = {

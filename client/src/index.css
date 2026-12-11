@@ -12,15 +12,15 @@
   --elevate-2: rgba(255,255,255, .12);
   
   /* Pure black casino theme */
-  --background: 228 45% 7%;
-  --foreground: 220 30% 97%;
-  --border: 226 32% 18%;
+  --background: 259 46% 7%;
+  --foreground: 255 40% 98%;
+  --border: 257 30% 20%;
   
-  --card: 227 40% 11%;
+  --card: 258 40% 12%;
   --card-foreground: 220 30% 97%;
-  --card-border: 226 34% 18%;
+  --card-border: 257 30% 20%;
   
-  --sidebar: 228 42% 9%;
+  --sidebar: 259 42% 9%;
   --sidebar-foreground: 0 0% 98%;
   --sidebar-border: 0 0% 12%;
   --sidebar-primary: 43 96% 56%;
@@ -29,30 +29,30 @@
   --sidebar-accent-foreground: 0 0% 90%;
   --sidebar-ring: 43 96% 56%;
   
-  --popover: 227 40% 12%;
+  --popover: 258 40% 12%;
   --popover-foreground: 0 0% 98%;
-  --popover-border: 226 34% 20%;
+  --popover-border: 257 30% 22%;
   
   /* Primary - Electric Green for wins/actions */
-  --primary: 43 96% 56%;
-  --primary-foreground: 228 50% 10%;
+  --primary: 41 94% 63%;
+  --primary-foreground: 28 90% 10%;
   
   /* Secondary - Subtle dark */
-  --secondary: 226 36% 16%;
+  --secondary: 257 34% 18%;
   --secondary-foreground: 220 25% 88%;
   
-  --muted: 226 36% 14%;
-  --muted-foreground: 224 18% 62%;
+  --muted: 257 34% 15%;
+  --muted-foreground: 255 20% 72%;
   
-  --accent: 250 60% 22%;
+  --accent: 268 55% 26%;
   --accent-foreground: 0 0% 90%;
   
   /* Destructive - Bright red for losses/danger */
-  --destructive: 0 72% 50%;
+  --destructive: 350 92% 62%;
   --destructive-foreground: 0 0% 100%;
   
-  --input: 226 30% 22%;
-  --ring: 43 96% 56%;
+  --input: 257 28% 24%;
+  --ring: 41 94% 63%;
   
   /* Chart colors for game stats */
   --chart-1: 43 96% 56%;
@@ -62,17 +62,18 @@
   --chart-5: 0 72% 50%;
   
   /* Casino-specific colors */
-  --win: 142 70% 45%;
-  --loss: 0 72% 50%;
+  --win: 153 86% 59%;
+  --loss: 350 92% 62%;
   --bet-active: 217 91% 55%;
   --gold: 45 93% 47%;
   
   /* Typography */
-  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Roboto, sans-serif;
+  --font-sans: 'Onest Variable', -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-display: 'Unbounded Variable', 'Onest Variable', sans-serif;
   --font-serif: Georgia, serif;
   --font-mono: 'SF Mono', 'Fira Code', monospace;
   
-  --radius: .625rem;
+  --radius: .9rem;
   
   /* Shadows - for pure black theme */
   --shadow-2xs: 0px 1px 2px 0px hsl(0 0% 0% / 0.4);
@@ -88,95 +89,6 @@
   --spacing: 0.25rem;
 
   /* Fallback for older browsers */
-  --sidebar-primary-border: hsl(var(--sidebar-primary));
-  --sidebar-primary-border: hsl(from hsl(var(--sidebar-primary)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
-
-  --sidebar-accent-border: hsl(var(--sidebar-accent));
-  --sidebar-accent-border: hsl(from hsl(var(--sidebar-accent)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
-
-  --primary-border: hsl(var(--primary));
-  --primary-border: hsl(from hsl(var(--primary)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
-
-  --secondary-border: hsl(var(--secondary));
-  --secondary-border: hsl(from hsl(var(--secondary)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
-
-  --muted-border: hsl(var(--muted));
-  --muted-border: hsl(from hsl(var(--muted)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
-
-  --accent-border: hsl(var(--accent));
-  --accent-border: hsl(from hsl(var(--accent)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
-
-  --destructive-border: hsl(var(--destructive));
-  --destructive-border: hsl(from hsl(var(--destructive)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
-}
-
-/* Light mode (not used: the app keeps its own dark theme) */
-.light-unused {
-  --button-outline: rgba(0,0,0, .10);
-  --badge-outline: rgba(0,0,0, .05);
-  --opaque-button-border-intensity: -8;
-  --elevate-1: rgba(0,0,0, .04);
-  --elevate-2: rgba(0,0,0, .08);
-  
-  --background: 220 20% 97%;
-  --foreground: 220 15% 10%;
-  --border: 220 15% 88%;
-  
-  --card: 0 0% 100%;
-  --card-foreground: 220 15% 10%;
-  --card-border: 220 15% 90%;
-  
-  --sidebar: 220 18% 95%;
-  --sidebar-foreground: 220 15% 10%;
-  --sidebar-border: 220 15% 88%;
-  --sidebar-primary: 142 70% 40%;
-  --sidebar-primary-foreground: 0 0% 100%;
-  --sidebar-accent: 220 15% 90%;
-  --sidebar-accent-foreground: 220 15% 15%;
-  --sidebar-ring: 142 70% 40%;
-  
-  --popover: 0 0% 100%;
-  --popover-foreground: 220 15% 10%;
-  --popover-border: 220 15% 88%;
-  
-  --primary: 142 70% 38%;
-  --primary-foreground: 0 0% 100%;
-  
-  --secondary: 220 15% 92%;
-  --secondary-foreground: 220 15% 20%;
-  
-  --muted: 220 15% 94%;
-  --muted-foreground: 220 10% 40%;
-  
-  --accent: 220 18% 92%;
-  --accent-foreground: 220 15% 15%;
-  
-  --destructive: 0 72% 48%;
-  --destructive-foreground: 0 0% 100%;
-  
-  --input: 220 15% 70%;
-  --ring: 142 70% 38%;
-  
-  --chart-1: 142 70% 40%;
-  --chart-2: 217 91% 55%;
-  --chart-3: 280 65% 55%;
-  --chart-4: 38 92% 48%;
-  --chart-5: 0 72% 48%;
-  
-  --win: 142 70% 40%;
-  --loss: 0 72% 48%;
-  --bet-active: 217 91% 50%;
-  --gold: 45 93% 45%;
-  
-  --shadow-2xs: 0px 1px 2px 0px hsl(220 15% 50% / 0.05);
-  --shadow-xs: 0px 1px 3px 0px hsl(220 15% 50% / 0.08);
-  --shadow-sm: 0px 2px 4px 0px hsl(220 15% 50% / 0.08);
-  --shadow: 0px 4px 6px -1px hsl(220 15% 50% / 0.1);
-  --shadow-md: 0px 6px 10px -2px hsl(220 15% 50% / 0.12);
-  --shadow-lg: 0px 10px 15px -3px hsl(220 15% 50% / 0.12);
-  --shadow-xl: 0px 20px 25px -5px hsl(220 15% 50% / 0.12);
-  --shadow-2xl: 0px 25px 50px -12px hsl(220 15% 50% / 0.15);
-
   --sidebar-primary-border: hsl(var(--sidebar-primary));
   --sidebar-primary-border: hsl(from hsl(var(--sidebar-primary)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
 
@@ -415,26 +327,89 @@
   }
 }
 
-/* ============ Stars & Gifts theme helpers ============ */
+/* ============ GRAND STAKE theme ============ */
 body {
   background:
-    radial-gradient(1200px 500px at 50% -200px, hsl(250 70% 30% / 0.35), transparent 70%),
+    radial-gradient(90% 420px at 50% -140px, #4b1f8a 0%, transparent 100%),
     hsl(var(--background));
   background-attachment: fixed;
 }
-.gold-text { color: hsl(43 96% 56%); }
+.font-display { font-family: var(--font-display); letter-spacing: -.02em; }
+.gold-text { color: #ffce6b; }
+.gold-grad {
+  background: linear-gradient(180deg, #fff3cf 0%, #ffcf63 48%, #ec9a2c 100%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
 .gold-btn {
-  background: linear-gradient(180deg, hsl(45 100% 62%), hsl(38 95% 50%));
-  color: hsl(228 50% 10%);
-  box-shadow: 0 6px 20px -6px hsl(43 96% 56% / 0.6), inset 0 1px 0 hsl(50 100% 80% / 0.6);
+  background: linear-gradient(180deg, #ffe7a6 0%, #fbbf45 45%, #ef9a26 100%);
+  color: #3a1c02;
+  box-shadow: inset 0 1.5px 0 #fff6da, inset 0 -3px 0 #c36d10;
+  transition: transform .12s, filter .12s;
 }
-.gold-btn:disabled { filter: grayscale(0.6) brightness(0.7); box-shadow: none; }
+.gold-btn:active { transform: translateY(2px); filter: brightness(.95); }
+.gold-btn:disabled { filter: grayscale(.75) brightness(.6); }
 .panel {
-  background: linear-gradient(180deg, hsl(227 40% 13%), hsl(228 42% 10%));
-  border: 1px solid hsl(226 34% 19%);
-  border-radius: 1rem;
+  background: linear-gradient(180deg, #271a47, #1a1133);
+  border: 1px solid rgba(255,255,255,.08);
+  border-radius: 1.25rem;
 }
-.panel-soft { background: hsl(227 40% 12% / 0.7); border: 1px solid hsl(226 34% 18%); border-radius: 0.875rem; }
+.panel-soft { background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.07); border-radius: 1rem; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { scrollbar-width: none; }
 .safe-bottom { padding-bottom: max(env(safe-area-inset-bottom), 0.5rem); }
+button:focus-visible, input:focus-visible { outline: 2px solid #ffce6b; outline-offset: 2px; }
+
+/* Game screens */
+.gs-screen { height: 100vh; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+.gs-dock {
+  position: relative; z-index: 30; flex-shrink: 0;
+  padding: .875rem .875rem max(env(safe-area-inset-bottom), .875rem);
+  background: #180f2e; border-radius: 1.5rem 1.5rem 0 0;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.12), 0 -12px 40px rgba(0,0,0,.35);
+}
+.gs-field { display: flex; align-items: center; height: 3rem; border-radius: 1rem; background: #0d0720; box-shadow: inset 0 2px 6px rgba(0,0,0,.6); padding: 0 .25rem; }
+.gs-step { width: 2.6rem; height: 2.5rem; border-radius: .8rem; display: grid; place-items: center; color: #fff; background: #33235a; transition: transform .1s; }
+.gs-step:active { transform: scale(.92); }
+.gs-step:disabled { opacity: .4; }
+.gs-quick { height: 2.25rem; border-radius: .7rem; font-weight: 700; font-size: .8rem; color: #e6dcff; background: #2a1c4c; transition: transform .1s, background .15s; }
+.gs-quick:active { transform: scale(.94); }
+.gs-quick:disabled { opacity: .35; }
+.gs-quick.on { background: #ffce6b; color: #3a1c02; }
+.gs-cta {
+  width: 100%; min-height: 3.5rem; border-radius: 1.1rem; display: flex; align-items: center; justify-content: center; gap: .45rem; padding: 0 1rem;
+  font-family: var(--font-display); font-weight: 700; font-size: .95rem; letter-spacing: -.02em;
+  background: linear-gradient(180deg, #ffe7a6 0%, #fbbf45 45%, #ef9a26 100%); color: #3a1c02;
+  box-shadow: inset 0 1.5px 0 #fff6da, inset 0 -4px 0 #c36d10;
+  transition: transform .1s, filter .15s; position: relative; overflow: hidden;
+}
+.gs-cta:active { transform: translateY(2px) scale(.99); }
+.gs-cta:disabled { background: #33275a; color: #a79ac9; box-shadow: none; }
+.gs-cta:not(:disabled)::after { content: ""; position: absolute; inset: 0; background: linear-gradient(105deg, transparent 40%, rgba(255,255,255,.55) 50%, transparent 60%); transform: translateX(-100%); animation: gs-sheen 4s ease-in-out infinite; }
+.gs-cta.green { background: linear-gradient(180deg, #a4ffd5, #3df0a2 45%, #16c47c); color: #04301d; box-shadow: inset 0 1.5px 0 #e2fff1, inset 0 -4px 0 #0c8a55; }
+.gs-cta.violet { background: linear-gradient(180deg, #b79bff, #8257f0 45%, #6436d6); color: #fff; box-shadow: inset 0 1.5px 0 #d9caff, inset 0 -4px 0 #4420a3; }
+.gs-chip { padding: .2rem .55rem; border-radius: .6rem; font-weight: 700; font-size: .75rem; white-space: nowrap; background: rgba(0,0,0,.4); color: #fff; }
+.gs-chip.win { background: #0f5a3c; color: #7dffc6; }
+.gs-chip.lose { background: #5a1431; color: #ff9db4; }
+.gs-chip.mid { background: #57400d; color: #ffdb85; }
+.gs-pop { animation: gs-pop .4s cubic-bezier(.2,1.6,.4,1); }
+.gs-rays { position: absolute; left: 50%; top: 50%; width: 180vmax; height: 180vmax; margin: -90vmax; background: repeating-conic-gradient(rgba(255,206,107,.55) 0 8deg, transparent 8deg 20deg); -webkit-mask: radial-gradient(closest-side, #000, transparent 60%); mask: radial-gradient(closest-side, #000, transparent 60%); animation: gs-spin 24s linear infinite; }
+@keyframes gs-spin { to { transform: rotate(360deg); } }
+@keyframes gs-sheen { 0%, 60% { transform: translateX(-100%); } 85%, 100% { transform: translateX(100%); } }
+@keyframes gs-pop { from { transform: scale(0); opacity: 0; } }
+@keyframes gs-shake { 0%,100% { transform: none; } 15% { transform: translate(-9px,4px) rotate(-.6deg); } 30% { transform: translate(8px,-5px) rotate(.6deg); } 45% { transform: translate(-6px,-3px); } 60% { transform: translate(5px,3px); } 80% { transform: translate(-2px,1px); } }
+.gs-shake { animation: gs-shake .5s; }
+@keyframes gs-float { 50% { transform: translateY(-6px); } }
+.gs-float { animation: gs-float 3.4s ease-in-out infinite; }
+@keyframes gs-twinkle { 0%,100% { opacity: .25; } 50% { opacity: 1; } }
+/* Reels */
+@keyframes gs-reel { from { transform: translateY(-34%); } to { transform: translateY(34%); } }
+.gs-reel-spin { animation: gs-reel .11s linear infinite; filter: blur(2.5px) brightness(1.15); }
+@keyframes gs-land { 0% { transform: translateY(-38%); } 55% { transform: translateY(9%); } 100% { transform: none; } }
+.gs-reel-land { animation: gs-land .34s cubic-bezier(.2,.8,.3,1); }
+/* Playing cards */
+.gs-card3d { perspective: 700px; }
+.gs-card3d > div { transform-style: preserve-3d; }
+.gs-card3d .face { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+@media (prefers-reduced-motion: reduce) {
+  .gs-rays, .gs-float, .gs-cta::after, .gs-shake, .gs-reel-spin { animation: none !important; }
+}

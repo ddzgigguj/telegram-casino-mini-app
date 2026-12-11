@@ -53,7 +53,7 @@ function TierBadge({ tier }: { tier: string }) {
   }
   if (tier === "diamond") {
     return (
-      <Badge className="bg-cyan-500/20 text-cyan-400 border-cyan-500/30">
+      <Badge className="bg-amber-500/20 text-amber-400 border-amber-500/30">
         <Diamond className="w-3 h-3 mr-1" />
         Diamond
       </Badge>

@@ -2,7 +2,6 @@ import { formatStars } from "@/lib/stars";
 import { USER_QUERY_KEY } from "@/lib/auth";
 import { useState, useRef, useEffect, useCallback } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { GameHeader } from "@/components/GameHeader";
 import { useTelegram } from "@/components/TelegramProvider";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -10,31 +9,8 @@ import { useAudio } from "@/components/AudioProvider";
 import { Minus, Plus, Zap, RotateCcw, Menu, Info, Home, Volume2, Music, X } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 
-import diamondSuitImg from "@assets/generated_images/diamond_suit_gold_frame.png";
-import clubSuitImg from "@assets/generated_images/club_suit_gold_frame.png";
-import spadeSuitImg from "@assets/generated_images/spade_suit_gold_frame.png";
-import heartSuitImg from "@assets/generated_images/heart_suit_gold_frame.png";
-import diceImg from "@assets/generated_images/luxury_dark_dice_gold.png";
-import chipsImg from "@assets/generated_images/dark_poker_chips_gold.png";
-import cardsImg from "@assets/generated_images/black_gold_playing_cards.png";
-import crownImg from "@assets/generated_images/golden_royal_crown.png";
-import gemImg from "@assets/generated_images/golden_diamond_gemstone.png";
-import wildImg from "@assets/generated_images/wild_w_symbol_gold.png";
-import fsScatterImg from "@assets/generated_images/blue_fs_scatter_symbol.png";
-
-const SYMBOL_IMAGES: Record<string, string> = {
-  diamond_suit: diamondSuitImg,
-  club_suit: clubSuitImg,
-  spade_suit: spadeSuitImg,
-  heart_suit: heartSuitImg,
-  dice: diceImg,
-  chips: chipsImg,
-  cards: cardsImg,
-  crown: crownImg,
-  gem: gemImg,
-  wild: wildImg,
-  scatter: fsScatterImg,
-};
+import { SlotSymbol } from "@/components/gs/SlotSymbols";
+import { GameHeader } from "@/components/GameHeader";
 
 interface TheLuxeGameProps {
   balance: number;
@@ -46,17 +22,17 @@ const REEL_COUNT = 5;
 const ROWS = 4;
 
 const SYMBOLS = [
-  { id: "diamond_suit", name: "Diamond", payout: [0, 0, 1.4, 3.5, 7] },
-  { id: "club_suit", name: "Club", payout: [0, 0, 1.4, 3.5, 7] },
-  { id: "spade_suit", name: "Spade", payout: [0, 0, 1.4, 3.5, 7] },
-  { id: "heart_suit", name: "Heart", payout: [0, 0, 1.4, 3.5, 7] },
-  { id: "dice", name: "Dice", payout: [0, 0, 3.5, 14, 35] },
-  { id: "chips", name: "Chips", payout: [0, 0, 7, 35, 105] },
-  { id: "cards", name: "Cards", payout: [0, 0, 14, 70, 175] },
-  { id: "crown", name: "Crown", payout: [0, 0, 70, 210, 700] },
-  { id: "gem", name: "Diamond Gem", payout: [0, 0, 140, 350, 1400] },
+  { id: "diamond_suit", name: "Бубны", payout: [0, 0, 1.4, 3.5, 7] },
+  { id: "club_suit", name: "Трефы", payout: [0, 0, 1.4, 3.5, 7] },
+  { id: "spade_suit", name: "Пики", payout: [0, 0, 1.4, 3.5, 7] },
+  { id: "heart_suit", name: "Червы", payout: [0, 0, 1.4, 3.5, 7] },
+  { id: "dice", name: "Кости", payout: [0, 0, 3.5, 14, 35] },
+  { id: "chips", name: "Фишки", payout: [0, 0, 7, 35, 105] },
+  { id: "cards", name: "Карты", payout: [0, 0, 14, 70, 175] },
+  { id: "crown", name: "Корона", payout: [0, 0, 70, 210, 700] },
+  { id: "gem", name: "Бриллиант", payout: [0, 0, 140, 350, 1400] },
   { id: "wild", name: "Wild", payout: [0, 0, 140, 350, 1400], isWild: true },
-  { id: "scatter", name: "Free Spins", payout: [0, 0, 0, 0, 0], isScatter: true },
+  { id: "scatter", name: "Фриспины", payout: [0, 0, 0, 0, 0], isScatter: true },
 ];
 
 type BonusMode = "none" | "black_and_gold" | "golden_hits" | "velvet_nights";
@@ -161,36 +137,7 @@ const generateRandomGrid = (bonusMode: BonusMode = "none"): GridCell[][] => {
   return grid;
 };
 
-const SymbolIcon = ({ symbolId, size = 48 }: { symbolId: string; size?: number; hasFrame?: boolean }) => {
-  const imageSrc = SYMBOL_IMAGES[symbolId];
-  
-  if (imageSrc) {
-    return (
-      <img 
-        src={imageSrc} 
-        alt={symbolId} 
-        style={{ 
-          width: size, 
-          height: size, 
-          objectFit: "contain",
-          imageRendering: "crisp-edges"
-        }} 
-      />
-    );
-  }
-  
-  return (
-    <div 
-      style={{ 
-        width: size, 
-        height: size, 
-        backgroundColor: "#1a1a1a", 
-        border: "1px solid #B8860B",
-        borderRadius: 4 
-      }} 
-    />
-  );
-};
+const SymbolIcon = ({ symbolId, size = 48 }: { symbolId: string; size?: number; hasFrame?: boolean }) => <SlotSymbol id={symbolId} size={size} />;
 
 export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGameProps) {
   const { hapticFeedback, user } = useTelegram();
@@ -498,7 +445,7 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
           
           if (finalSpinsRemaining <= 0) {
             setTimeout(() => {
-              setBigWinType(`TOTAL WIN: ${formatStars(newTotalWin)} ★`);
+              setBigWinType(`ИТОГО: ${formatStars(newTotalWin)} ★`);
               setShowBigWin(true);
               setTimeout(() => {
                 setShowBigWin(false);
@@ -522,17 +469,17 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
           // Only show MAX WIN for truly massive wins (5000x or more) or if MAXWIN jackpot was hit
           if (multiplier >= 5000) {
             playSound("luxeJackpot");
-            setBigWinType("MAX WIN");
+            setBigWinType("МАКС. ВЫИГРЫШ");
             setShowBigWin(true);
             setTimeout(() => setShowBigWin(false), 4000);
           } else if (multiplier >= 500) {
             playSound("luxeJackpot");
-            setBigWinType("MEGA WIN");
+            setBigWinType("МЕГА ВЫИГРЫШ");
             setShowBigWin(true);
             setTimeout(() => setShowBigWin(false), 3000);
           } else if (multiplier >= 50) {
             playSound("luxeBigWin");
-            setBigWinType("BIG WIN");
+            setBigWinType("КРУПНЫЙ ВЫИГРЫШ");
             setShowBigWin(true);
             setTimeout(() => setShowBigWin(false), 2500);
           } else {
@@ -569,8 +516,8 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
           } else {
             setAutoPlay(false);
             toast({
-              title: "Autoplay stopped",
-              description: "Insufficient balance",
+              title: "Автоигра остановлена",
+              description: "Недостаточно звёзд",
             });
           }
         }
@@ -581,8 +528,8 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
       setReelSpinning([false, false, false, false, false]);
       setAutoPlay(false);
       toast({
-        title: "Error",
-        description: "Spin failed. Try again.",
+        title: "Ошибка",
+        description: "Спин не прошёл. Попробуйте ещё раз.",
         variant: "destructive",
       });
       queryClient.invalidateQueries({ queryKey: USER_QUERY_KEY });
@@ -593,8 +540,8 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
     if (spinMutation.isPending || isSpinning) return;
     if (balance < betAmount) {
       toast({
-        title: "Insufficient balance",
-        description: "Not enough funds",
+        title: "Недостаточно звёзд",
+        description: "Пополните баланс",
         variant: "destructive"
       });
       setAutoPlay(false);
@@ -634,15 +581,15 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
         playSound("luxeBonus");
         
         toast({
-          title: "Bonus Purchased!",
-          description: `${data.freeSpinsAwarded} Free Spins activated`,
+          title: "Бонус куплен!",
+          description: `Фриспинов: ${data.freeSpinsAwarded}`,
         });
       }
     },
     onError: (error: any) => {
       toast({
-        title: "Purchase Failed",
-        description: error?.message || "Insufficient balance",
+        title: "Не удалось купить",
+        description: error?.message || "Недостаточно звёзд",
         variant: "destructive",
       });
     },
@@ -652,8 +599,8 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
     const cost = bonusType === "super" ? currentBet * 300 : currentBet * 100;
     if (balance < cost) {
       toast({
-        title: "Insufficient balance",
-        description: `Need ${formatStars(cost)} ★ to buy this bonus`,
+        title: "Недостаточно звёзд",
+        description: `Нужно ${formatStars(cost)} ★ для покупки бонуса`,
         variant: "destructive",
       });
       return;
@@ -666,7 +613,7 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
     <div 
       className="h-screen flex flex-col overflow-hidden relative"
       style={{ 
-        background: '#0a0a0a',
+        background: 'radial-gradient(120% 70% at 50% 30%, #3a1d6e 0%, #1a0d38 55%, #0f0821 100%)',
       }}
       data-testid="page-luxe-game"
     >
@@ -681,36 +628,9 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
         }}
       />
       
-      <header className="relative z-10 flex items-center justify-between px-3 py-2 border-b border-[#333]">
-        <button 
-          onClick={onBack}
-          className="text-white/70 hover:text-white text-sm"
-          data-testid="button-back"
-        >
-          ←
-        </button>
-        <div className="flex-1 flex justify-center">
-          <div className="text-center">
-            <div 
-              className="text-2xl font-serif tracking-wider"
-              style={{
-                background: 'linear-gradient(180deg, #D4AF37 0%, #FFD700 30%, #B8860B 70%, #D4AF37 100%)',
-                WebkitBackgroundClip: 'text',
-                WebkitTextFillColor: 'transparent',
-                textShadow: '0 2px 10px rgba(212,175,55,0.5)',
-                fontFamily: 'Times New Roman, serif',
-              }}
-            >
-              <span className="text-lg">THE</span>
-              <br />
-              <span className="text-3xl font-bold tracking-[0.2em]">LUXE</span>
-            </div>
-          </div>
-        </div>
-        <div className="w-8" />
-      </header>
+      <div className="relative z-10"><GameHeader title="Люкс Слоты" balance={balance} onBack={onBack} gameType="luxe" schemaGameType="luxe" /></div>
 
-      <div className="relative z-10 flex justify-around px-2 py-2 bg-gradient-to-b from-[#1a1a1a] to-transparent">
+      <div className="relative z-10 flex justify-around px-2 py-2 bg-gradient-to-b from-[#1c1236] to-transparent">
         {JACKPOTS.map((jp) => (
           <div key={jp.name} className="text-center">
             <div 
@@ -720,7 +640,7 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
               {jp.name}
             </div>
             <div className="text-white text-xs font-bold">
-              ${(jp.value * currentBet).toFixed(0)}
+              {formatStars(jp.value * currentBet)} ★
             </div>
           </div>
         ))}
@@ -730,7 +650,7 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
         <div 
           className="relative w-full max-w-md aspect-[5/4] rounded-lg overflow-hidden"
           style={{
-            background: 'linear-gradient(180deg, #1a1a1a 0%, #0d0d0d 100%)',
+            background: 'linear-gradient(180deg, #1c1236 0%, #140b2a 100%)',
             border: '3px solid',
             borderImage: 'linear-gradient(180deg, #FFD700 0%, #B8860B 50%, #8B7355 100%) 1',
             boxShadow: '0 0 30px rgba(212,175,55,0.2), inset 0 0 50px rgba(0,0,0,0.8)'
@@ -767,10 +687,10 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
                       style={{
                         background: cell.hasFrame 
                           ? 'linear-gradient(135deg, rgba(212,175,55,0.15) 0%, rgba(139,115,85,0.1) 100%)'
-                          : 'linear-gradient(180deg, rgba(30,30,30,0.9) 0%, rgba(20,20,20,0.95) 100%)',
+                          : 'linear-gradient(180deg, #2c1b55 0%, #1b1038 100%)',
                         border: cell.hasFrame 
                           ? '2px solid #D4AF37' 
-                          : '1px solid rgba(50,50,50,0.5)',
+                          : '1px solid rgba(255,255,255,.06)',
                         boxShadow: cell.hasFrame 
                           ? '0 0 15px rgba(212,175,55,0.4), inset 0 0 10px rgba(212,175,55,0.1)' 
                           : 'none'
@@ -788,17 +708,17 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
                         </div>
                       )}
                       
-                      <motion.div
-                        className="w-full h-full flex items-center justify-center p-0.5"
-                        animate={reelSpinning[col] ? { y: [0, -8, 0], opacity: [1, 0.6, 1] } : {}}
-                        transition={{ duration: 0.06, repeat: reelSpinning[col] ? Infinity : 0 }}
+                      <div
+                        key={reelSpinning[col] ? "spin" : "land"}
+                        className={`w-full h-full flex items-center justify-center p-0.5 ${reelSpinning[col] ? "gs-reel-spin" : "gs-reel-land"}`}
+                        style={{ animationDelay: reelSpinning[col] ? `${-row * 0.03}s` : `${row * 0.03}s` }}
                       >
                         <SymbolIcon 
                           symbolId={symbolData?.id || "gem"} 
                           size={42} 
                           hasFrame={cell.hasFrame}
                         />
-                      </motion.div>
+                      </div>
                       
                       {isWinning && (
                         <motion.div 
@@ -831,7 +751,7 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
                 initial={{ scale: 0.8, opacity: 0 }}
                 animate={{ scale: 1, opacity: 1 }}
                 exit={{ scale: 0.8, opacity: 0 }}
-                className="bg-[#1a1a1a] border-2 border-[#D4AF37] rounded-lg p-4 mx-4 max-w-xs w-full"
+                className="bg-[#1c1236] border-2 border-[#D4AF37] rounded-lg p-4 mx-4 max-w-xs w-full"
                 onClick={(e) => e.stopPropagation()}
                 data-testid="modal-symbol-info"
               >
@@ -840,7 +760,7 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
                     <SymbolIcon symbolId={SYMBOLS[selectedSymbol.index]?.id || "gem"} size={48} />
                     <div>
                       <div className="text-lg font-bold text-[#D4AF37]" data-testid="text-symbol-name">{selectedSymbol.name}</div>
-                      <div className="text-xs text-white/50" data-testid="text-current-bet">Bet: {formatStars(currentBet)} ★</div>
+                      <div className="text-xs text-white/50" data-testid="text-current-bet">Ставка: {formatStars(currentBet)} ★</div>
                     </div>
                   </div>
                   <button 
@@ -853,28 +773,28 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
                 </div>
                 
                 <div className="space-y-2">
-                  <div className="text-xs text-white/50 uppercase tracking-wider mb-2">Payouts</div>
+                  <div className="text-xs text-white/50 uppercase tracking-wider mb-2">Выплаты</div>
                   {selectedSymbol.payouts[2] > 0 && (
-                    <div className="flex justify-between items-center bg-[#252525] rounded px-3 py-2" data-testid="text-payout-3x">
+                    <div className="flex justify-between items-center bg-[#2a1c4c] rounded px-3 py-2" data-testid="text-payout-3x">
                       <span className="text-white">3x</span>
                       <span className="text-[#D4AF37] font-bold">{formatStars(selectedSymbol.payouts[2])} ★</span>
                     </div>
                   )}
                   {selectedSymbol.payouts[3] > 0 && (
-                    <div className="flex justify-between items-center bg-[#252525] rounded px-3 py-2" data-testid="text-payout-4x">
+                    <div className="flex justify-between items-center bg-[#2a1c4c] rounded px-3 py-2" data-testid="text-payout-4x">
                       <span className="text-white">4x</span>
                       <span className="text-[#D4AF37] font-bold">{formatStars(selectedSymbol.payouts[3])} ★</span>
                     </div>
                   )}
                   {selectedSymbol.payouts[4] > 0 && (
-                    <div className="flex justify-between items-center bg-[#252525] rounded px-3 py-2" data-testid="text-payout-5x">
+                    <div className="flex justify-between items-center bg-[#2a1c4c] rounded px-3 py-2" data-testid="text-payout-5x">
                       <span className="text-white">5x</span>
                       <span className="text-[#D4AF37] font-bold">{formatStars(selectedSymbol.payouts[4])} ★</span>
                     </div>
                   )}
                   {selectedSymbol.payouts[2] === 0 && selectedSymbol.payouts[3] === 0 && selectedSymbol.payouts[4] === 0 && (
                     <div className="text-center text-white/50 py-2" data-testid="text-no-payout">
-                      {selectedSymbol.name === "Free Spins" ? "3+ triggers Free Spins bonus" : "No direct payout"}
+                      {selectedSymbol.name === "Фриспины" ? "3+ символа запускают фриспины" : "Без прямой выплаты"}
                     </div>
                   )}
                 </div>
@@ -886,19 +806,19 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
         <div className="w-full max-w-md mt-3 flex items-center justify-between gap-2">
           <button
             onClick={() => setShowMenu(!showMenu)}
-            className="w-10 h-10 rounded flex items-center justify-center bg-[#1a1a1a] border border-[#333] hover:bg-[#252525]"
+            className="w-10 h-10 rounded flex items-center justify-center bg-[#1c1236] border border-white/10 hover:bg-[#2a1c4c]"
             data-testid="button-menu"
           >
             <Menu className="w-5 h-5 text-white/70" />
           </button>
           
           <div className="flex-1 flex justify-center gap-4">
-            <div className="text-center bg-[#1a1a1a] border border-[#333] rounded px-4 py-1">
-              <div className="text-[9px] text-white/50 uppercase tracking-wider">Total Win</div>
+            <div className="text-center bg-[#1c1236] border border-white/10 rounded px-4 py-1">
+              <div className="text-[9px] text-white/50 uppercase tracking-wider">Выигрыш</div>
               <div className="text-sm font-bold text-white">{formatStars(totalWin)} ★</div>
             </div>
-            <div className="text-center bg-[#1a1a1a] border border-[#333] rounded px-4 py-1">
-              <div className="text-[9px] text-white/50 uppercase tracking-wider">Free Spins</div>
+            <div className="text-center bg-[#1c1236] border border-white/10 rounded px-4 py-1">
+              <div className="text-[9px] text-white/50 uppercase tracking-wider">Фриспины</div>
               <div className="text-sm font-bold text-white">{freeSpins}</div>
             </div>
           </div>
@@ -907,13 +827,13 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
         </div>
       </main>
 
-      <footer className="relative z-10 bg-[#0d0d0d] border-t border-[#222] px-3 py-3">
+      <footer className="relative z-10 bg-[#140b2a] border-t border-white/10 px-3 py-3">
         <div className="max-w-md mx-auto">
           <div className="flex items-center justify-between gap-2 mb-2">
             <button
               onClick={() => betIndex > 0 && setBetIndex(betIndex - 1)}
               disabled={isSpinning || betIndex === 0}
-              className="w-9 h-9 rounded flex items-center justify-center bg-[#1a1a1a] border border-[#333] disabled:opacity-40"
+              className="w-9 h-9 rounded flex items-center justify-center bg-[#1c1236] border border-white/10 disabled:opacity-40"
               data-testid="button-decrease-bet"
             >
               <Minus className="w-4 h-4 text-white" />
@@ -924,7 +844,7 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
                 setSuperTurbo(!superTurbo);
                 if (!superTurbo) setTurboMode(false);
               }}
-              className={`w-8 h-8 rounded flex items-center justify-center transition-all ${superTurbo ? 'bg-amber-600' : 'bg-[#1a1a1a] border border-[#333]'}`}
+              className={`w-8 h-8 rounded flex items-center justify-center transition-all ${superTurbo ? 'bg-amber-600' : 'bg-[#1c1236] border border-white/10'}`}
               data-testid="button-super-turbo"
             >
               <Zap className={`w-4 h-4 ${superTurbo ? 'text-white' : 'text-white/60'}`} />
@@ -938,8 +858,8 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
               style={{
                 background: isSpinning 
                   ? 'linear-gradient(180deg, #333 0%, #222 100%)'
-                  : 'linear-gradient(180deg, #D4AF37 0%, #B8860B 50%, #8B6914 100%)',
-                border: '2px solid rgba(255,255,255,0.1)',
+                  : 'linear-gradient(180deg, #ffe7a6 0%, #fbbf45 45%, #ef9a26 100%)',
+                border: 'none',
                 boxShadow: isSpinning ? 'none' : '0 4px 20px rgba(212,175,55,0.4)'
               }}
               data-testid="button-spin"
@@ -951,7 +871,7 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
                   transition={{ duration: 0.5, repeat: Infinity, ease: "linear" }}
                 />
               ) : (
-                <span className="text-sm font-bold text-black tracking-wide">SPIN</span>
+                <span className="font-display text-sm font-bold text-[#3a1c02]">КРУТИТЬ</span>
               )}
             </button>
 
@@ -960,7 +880,7 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
                 setAutoPlay(!autoPlay);
                 if (!autoPlay && !isSpinning) spin(currentBet);
               }}
-              className={`w-8 h-8 rounded flex items-center justify-center transition-all ${autoPlay ? 'bg-green-600' : 'bg-[#1a1a1a] border border-[#333]'}`}
+              className={`w-8 h-8 rounded flex items-center justify-center transition-all ${autoPlay ? 'bg-green-600' : 'bg-[#1c1236] border border-white/10'}`}
               data-testid="button-autoplay"
             >
               <RotateCcw className={`w-4 h-4 ${autoPlay ? 'text-white' : 'text-white/60'}`} />
@@ -969,7 +889,7 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
             <button
               onClick={() => betIndex < BET_AMOUNTS.length - 1 && setBetIndex(betIndex + 1)}
               disabled={isSpinning || betIndex === BET_AMOUNTS.length - 1}
-              className="w-9 h-9 rounded flex items-center justify-center bg-[#1a1a1a] border border-[#333] disabled:opacity-40"
+              className="w-9 h-9 rounded flex items-center justify-center bg-[#1c1236] border border-white/10 disabled:opacity-40"
               data-testid="button-increase-bet"
             >
               <Plus className="w-4 h-4 text-white" />
@@ -979,16 +899,16 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
           <div className="flex items-center justify-between gap-2">
             <div 
               className="flex-1 text-center py-2 px-3 rounded"
-              style={{ background: 'rgba(26,26,26,0.8)', border: '1px solid #333' }}
+              style={{ background: 'rgba(28,18,54,0.85)', border: '1px solid rgba(255,255,255,.1)' }}
             >
-              <div className="text-[9px] text-white/50 uppercase tracking-wider">Balance</div>
+              <div className="text-[9px] text-white/50 uppercase tracking-wider">Баланс</div>
               <div className="text-sm font-bold text-white">{formatStars(balance)} ★</div>
             </div>
             <div 
               className="flex-1 text-center py-2 px-3 rounded"
               style={{ background: 'rgba(212,175,55,0.15)', border: '1px solid #B8860B' }}
             >
-              <div className="text-[9px] text-amber-400/70 uppercase tracking-wider">Bet</div>
+              <div className="text-[9px] text-amber-400/70 uppercase tracking-wider">Ставка</div>
               <div className="text-sm font-bold text-amber-400">{formatStars(currentBet)} ★</div>
             </div>
             {winAmount > 0 ? (
@@ -996,7 +916,7 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
                 className="flex-1 text-center py-2 px-3 rounded"
                 style={{ background: 'rgba(34,197,94,0.15)', border: '1px solid #22c55e' }}
               >
-                <div className="text-[9px] text-green-400/70 uppercase tracking-wider">Win</div>
+                <div className="text-[9px] text-green-400/70 uppercase tracking-wider">Выигрыш</div>
                 <motion.div 
                   className="text-green-400 font-bold text-sm"
                   animate={{ scale: [1, 1.1, 1] }}
@@ -1013,10 +933,10 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
             ) : (
               <div 
                 className="flex-1 text-center py-2 px-3 rounded"
-                style={{ background: 'rgba(26,26,26,0.8)', border: '1px solid #333' }}
+                style={{ background: 'rgba(28,18,54,0.85)', border: '1px solid rgba(255,255,255,.1)' }}
               >
-                <div className="text-[9px] text-white/50 uppercase tracking-wider">Win</div>
-                <div className="text-sm font-bold text-white/30">$0.00</div>
+                <div className="text-[9px] text-white/50 uppercase tracking-wider">Выигрыш</div>
+                <div className="text-sm font-bold text-white/30">0 ★</div>
               </div>
             )}
           </div>
@@ -1036,7 +956,7 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
               initial={{ y: 300 }}
               animate={{ y: 0 }}
               exit={{ y: 300 }}
-              className="w-full max-w-md bg-[#1a1a1a] rounded-t-2xl p-4"
+              className="w-full max-w-md bg-[#1c1236] rounded-t-2xl p-4"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="grid grid-cols-2 gap-3">
@@ -1051,51 +971,51 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
                   data-testid="button-buy-bonus"
                 >
                   <Zap className="w-6 h-6 text-black" />
-                  <span className="text-black font-bold text-lg">BUY BONUS</span>
+                  <span className="text-black font-bold text-lg">КУПИТЬ БОНУС</span>
                 </button>
                 <button 
                   onClick={() => { setShowMenu(false); setShowInfo(true); }}
-                  className="flex items-center gap-3 p-4 bg-[#252525] rounded-lg hover:bg-[#2a2a2a]"
+                  className="flex items-center gap-3 p-4 bg-[#2a1c4c] rounded-lg hover:bg-[#33235a]"
                 >
                   <Info className="w-5 h-5 text-white/70" />
-                  <span className="text-white text-sm">INFO</span>
+                  <span className="text-white text-sm">ПРАВИЛА</span>
                 </button>
                 <button 
                   onClick={() => { setShowMenu(false); onBack(); }}
-                  className="flex items-center gap-3 p-4 bg-[#252525] rounded-lg hover:bg-[#2a2a2a]"
+                  className="flex items-center gap-3 p-4 bg-[#2a1c4c] rounded-lg hover:bg-[#33235a]"
                 >
                   <Home className="w-5 h-5 text-white/70" />
-                  <span className="text-white text-sm">HOME</span>
+                  <span className="text-white text-sm">В ЛОББИ</span>
                 </button>
                 <button 
                   onClick={() => { setSuperTurbo(!superTurbo); setShowMenu(false); }}
-                  className={`flex items-center gap-3 p-4 rounded-lg ${superTurbo ? 'bg-amber-600/30 border border-amber-600' : 'bg-[#252525]'}`}
+                  className={`flex items-center gap-3 p-4 rounded-lg ${superTurbo ? 'bg-amber-600/30 border border-amber-600' : 'bg-[#2a1c4c]'}`}
                 >
                   <div className="flex">
                     <Zap className="w-5 h-5 text-white/70" />
                     <Zap className="w-4 h-4 -ml-2 text-white/70" />
                   </div>
-                  <span className="text-white text-sm">SUPER TURBO</span>
+                  <span className="text-white text-sm">СУПЕРТУРБО</span>
                 </button>
                 <button 
                   onClick={() => { setTurboMode(!turboMode); setShowMenu(false); }}
-                  className={`flex items-center gap-3 p-4 rounded-lg ${turboMode ? 'bg-amber-600/30 border border-amber-600' : 'bg-[#252525]'}`}
+                  className={`flex items-center gap-3 p-4 rounded-lg ${turboMode ? 'bg-amber-600/30 border border-amber-600' : 'bg-[#2a1c4c]'}`}
                 >
                   <Zap className="w-5 h-5 text-white/70" />
-                  <span className="text-white text-sm">TURBO</span>
+                  <span className="text-white text-sm">ТУРБО</span>
                 </button>
-                <button className="flex items-center gap-3 p-4 bg-[#252525] rounded-lg hover:bg-[#2a2a2a]">
+                <button className="flex items-center gap-3 p-4 bg-[#2a1c4c] rounded-lg hover:bg-[#33235a]">
                   <Volume2 className="w-5 h-5 text-white/70" />
-                  <span className="text-white text-sm">SOUND</span>
+                  <span className="text-white text-sm">ЗВУК</span>
                 </button>
-                <button className="flex items-center gap-3 p-4 bg-[#252525] rounded-lg hover:bg-[#2a2a2a]">
+                <button className="flex items-center gap-3 p-4 bg-[#2a1c4c] rounded-lg hover:bg-[#33235a]">
                   <Music className="w-5 h-5 text-white/70" />
-                  <span className="text-white text-sm">MUSIC</span>
+                  <span className="text-white text-sm">МУЗЫКА</span>
                 </button>
               </div>
               <button 
                 onClick={() => setShowMenu(false)}
-                className="w-10 h-10 mt-4 mx-auto flex items-center justify-center rounded-full bg-[#333] hover:bg-[#444]"
+                className="w-10 h-10 mt-4 mx-auto flex items-center justify-center rounded-full bg-[#33235a] hover:bg-[#3d2a6b]"
               >
                 <X className="w-5 h-5 text-white" />
               </button>
@@ -1142,7 +1062,7 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
               >
                 {formatStars(winAmount)} ★
               </motion.div>
-              <div className="mt-6 text-white/50 text-xs uppercase tracking-wider">Click to continue</div>
+              <div className="mt-6 text-white/50 text-xs uppercase tracking-wider">Нажмите, чтобы продолжить</div>
             </motion.div>
           </motion.div>
         )}
@@ -1156,7 +1076,7 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
             exit={{ opacity: 0 }}
             className="fixed inset-0 z-50 flex flex-col items-center justify-center"
             style={{
-              background: 'linear-gradient(180deg, rgba(0,0,0,0.95) 0%, rgba(26,26,26,0.98) 100%)',
+              background: 'linear-gradient(180deg, rgba(0,0,0,0.95) 0%, rgba(28,18,54,0.98) 100%)',
             }}
           >
             <motion.div
@@ -1177,20 +1097,20 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
                   WebkitTextFillColor: 'transparent',
                 }}
               >
-                BONUS PAUSED
+                БОНУС НА ПАУЗЕ
               </motion.h2>
               
               <p className="text-white/80 text-lg mb-2">
-                {bonusState.mode === "velvet_nights" ? "Velvet Nights" : bonusState.mode === "golden_hits" ? "Golden Hits" : "Black and Gold"}
+                {bonusState.mode === "velvet_nights" ? "Бархатная ночь" : bonusState.mode === "golden_hits" ? "Золотые хиты" : "Чёрное золото"}
               </p>
               
               <p className="text-amber-400 text-2xl font-bold mb-6">
-                {bonusState.spinsRemaining} FREE SPINS REMAINING
+                {bonusState.spinsRemaining} ФРИСПИНОВ ОСТАЛОСЬ
               </p>
               
               {bonusState.totalWin > 0 && (
                 <p className="text-white/70 mb-6">
-                  Current Win: {formatStars(bonusState.totalWin)} ★
+                  Текущий выигрыш: {formatStars(bonusState.totalWin)} ★
                 </p>
               )}
               
@@ -1213,7 +1133,7 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
                 }}
                 data-testid="button-resume-bonus"
               >
-                CONTINUE BONUS
+                ПРОДОЛЖИТЬ БОНУС
               </motion.button>
             </motion.div>
           </motion.div>
@@ -1234,7 +1154,7 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
               }
             }}
             style={{
-              background: 'linear-gradient(180deg, #0a0a0a 0%, #1a1a1a 100%)',
+              background: 'linear-gradient(180deg, #0f0821 0%, #1c1236 100%)',
             }}
           >
             <motion.div
@@ -1269,10 +1189,10 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
                 }}
               >
                 {bonusState.mode === "velvet_nights" 
-                  ? "VELVET NIGHTS" 
+                  ? "БАРХАТНАЯ НОЧЬ" 
                   : bonusState.mode === "golden_hits" 
-                    ? "GOLDEN HITS" 
-                    : "BLACK AND GOLD"}
+                    ? "ЗОЛОТЫЕ ХИТЫ" 
+                    : "ЧЁРНОЕ ЗОЛОТО"}
               </motion.h1>
             </motion.div>
 
@@ -1293,19 +1213,19 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
                   transition={{ duration: 1, repeat: Infinity }}
                   className="text-2xl font-bold text-amber-400 mb-4"
                 >
-                  YOU WON {freeSpins} FREE SPINS
+                  ВЫ ВЫИГРАЛИ {freeSpins} ФРИСПИНОВ
                 </motion.div>
                 
                 <div className="text-white/80 text-sm leading-relaxed mb-4">
                   {bonusState.mode === "velvet_nights" 
-                    ? "All cells have Golden Frames from the start! Multipliers will double on wins, and Jackpot Frames will be refilled with new values once awarded!"
+                    ? "Все клетки сразу в золотых рамках! Множители удваиваются при выигрыше, а рамки джекпотов обновляются после выплаты."
                     : bonusState.mode === "golden_hits"
-                      ? "3 Golden Frames will be on the grid from the start. All Golden Frames are Sticky. Multipliers double on wins!"
-                      : "1 Golden Frame will be on the grid. Golden Frames are Sticky and double multipliers on wins!"}
+                      ? "С самого начала на поле 3 золотые рамки. Все рамки липкие, множители удваиваются при выигрыше."
+                      : "На поле появится 1 золотая рамка. Рамки липкие и удваивают множители при выигрыше."}
                 </div>
                 
                 <div className="text-amber-400/70 text-xs">
-                  Landing additional FS symbols during the bonus awards extra free spins.
+                  Новые символы FS во время бонуса дают дополнительные фриспины.
                 </div>
               </div>
             </motion.div>
@@ -1328,7 +1248,7 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
                     {bonusCountdown}
                   </motion.div>
                   <div className="text-white/50 text-xs uppercase tracking-widest">
-                    GET READY...
+                    ПРИГОТОВЬТЕСЬ…
                   </div>
                 </div>
               ) : (
@@ -1338,7 +1258,7 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
                   className="text-white text-lg font-bold uppercase tracking-widest cursor-pointer"
                   style={{ textShadow: '0 0 10px rgba(255,255,255,0.5)' }}
                 >
-                  TAP TO START
+                  НАЖМИТЕ, ЧТОБЫ НАЧАТЬ
                 </motion.div>
               )}
             </motion.div>
@@ -1355,24 +1275,24 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
                 ? 'linear-gradient(180deg, #8B0000 0%, #DC143C 100%)' 
                 : bonusState.mode === "golden_hits"
                   ? 'linear-gradient(180deg, #B8860B 0%, #FFD700 100%)'
-                  : 'linear-gradient(180deg, #1a1a1a 0%, #333 100%)',
+                  : 'linear-gradient(180deg, #1c1236 0%, #333 100%)',
               border: '2px solid #FFD700',
               boxShadow: '0 0 20px rgba(212,175,55,0.5)',
             }}
           >
             <div className="text-amber-400 text-xs font-bold uppercase tracking-wider">
               {bonusState.mode === "velvet_nights" 
-                ? "VELVET NIGHTS" 
+                ? "БАРХАТНАЯ НОЧЬ" 
                 : bonusState.mode === "golden_hits" 
-                  ? "GOLDEN HITS" 
-                  : "BLACK AND GOLD"}
+                  ? "ЗОЛОТЫЕ ХИТЫ" 
+                  : "ЧЁРНОЕ ЗОЛОТО"}
             </div>
             <div className="text-white font-bold text-lg">
-              {freeSpins} FREE SPINS
+              {freeSpins} ФРИСПИНОВ
             </div>
           </div>
           <div className="text-amber-400/80 text-xs">
-            Total Win: {formatStars(bonusState.totalWin)} ★
+            Выигрыш: {formatStars(bonusState.totalWin)} ★
           </div>
         </div>
       )}
@@ -1392,14 +1312,14 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
               exit={{ scale: 0.9, opacity: 0 }}
               className="w-full max-w-md max-h-[80vh] overflow-y-auto rounded-xl p-5"
               style={{
-                background: 'linear-gradient(180deg, #1a1a1a 0%, #0d0d0d 100%)',
+                background: 'linear-gradient(180deg, #1c1236 0%, #140b2a 100%)',
                 border: '2px solid #D4AF37',
                 boxShadow: '0 0 30px rgba(212,175,55,0.3)'
               }}
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-center justify-between mb-4">
-                <h2 className="text-xl font-bold text-amber-400">THE LUXE - Game Rules</h2>
+                <h2 className="text-xl font-bold text-amber-400">Люкс Слоты — правила</h2>
                 <button 
                   onClick={() => setShowInfo(false)}
                   className="text-white/50 hover:text-white"
@@ -1410,51 +1330,51 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
 
               <div className="space-y-4 text-white/80 text-sm">
                 <div>
-                  <h3 className="text-amber-400 font-bold mb-1">How to Play</h3>
-                  <p>The Luxe is a 5x4 reel slot with 20 paylines. Match 3 or more symbols on a payline from left to right to win. Balance is connected to your casino account - each spin deducts the bet amount, wins are added automatically.</p>
+                  <h3 className="text-amber-400 font-bold mb-1">Как играть</h3>
+                  <p>Слот 5×4 с 20 линиями. Соберите 3 и более одинаковых символа на линии слева направо. Каждый спин списывает ставку, выигрыш зачисляется автоматически.</p>
                 </div>
 
                 <div>
-                  <h3 className="text-amber-400 font-bold mb-1">Golden Frames</h3>
-                  <p>Random cells can have golden frames with multipliers (2x-10x). When winning symbols land on framed cells, the multiplier is applied to your win!</p>
+                  <h3 className="text-amber-400 font-bold mb-1">Золотые рамки</h3>
+                  <p>Случайные клетки получают золотые рамки с множителями ×2–×10. Если выигрышный символ попал в рамку, множитель применяется к выигрышу.</p>
                 </div>
 
                 <div>
-                  <h3 className="text-amber-400 font-bold mb-1">Wild Symbol (W)</h3>
-                  <p>The golden W wild substitutes for all symbols except FS scatter. Wilds help complete winning combinations.</p>
+                  <h3 className="text-amber-400 font-bold mb-1">Символ WILD</h3>
+                  <p>WILD заменяет любой символ, кроме FS, и помогает собрать выигрышную линию.</p>
                 </div>
 
                 <div>
-                  <h3 className="text-amber-400 font-bold mb-1">Free Spins Bonus</h3>
-                  <p>Land 3+ blue FS scatter symbols anywhere to trigger Free Spins:</p>
+                  <h3 className="text-amber-400 font-bold mb-1">Бонус фриспинов</h3>
+                  <p>3 и более символа FS в любом месте запускают фриспины:</p>
                   <ul className="list-disc list-inside mt-1 space-y-1 text-white/70">
-                    <li><span className="text-white">3 Scatters:</span> BLACK AND GOLD - 10 Free Spins + 1 Sticky Frame</li>
-                    <li><span className="text-white">4 Scatters:</span> GOLDEN HITS - 12 Free Spins + 3 Sticky Frames</li>
-                    <li><span className="text-white">5+ Scatters:</span> VELVET NIGHTS - 14 Free Spins + Full Grid Sticky Frames</li>
+                    <li><span className="text-white">3 FS:</span> «Чёрное золото» — 10 фриспинов + 1 липкая рамка</li>
+                    <li><span className="text-white">4 FS:</span> «Золотые хиты» — 12 фриспинов + 3 липкие рамки</li>
+                    <li><span className="text-white">5+ FS:</span> «Бархатная ночь» — 14 фриспинов, рамки на всём поле</li>
                   </ul>
                 </div>
 
                 <div>
-                  <h3 className="text-amber-400 font-bold mb-1">Buy Bonus</h3>
-                  <p>Skip the wait and purchase bonus rounds directly:</p>
+                  <h3 className="text-amber-400 font-bold mb-1">Покупка бонуса</h3>
+                  <p>Бонус можно купить сразу:</p>
                   <ul className="list-disc list-inside mt-1 space-y-1 text-white/70">
-                    <li><span className="text-white">BONUS (100x bet):</span> Random Black & Gold or Golden Hits mode</li>
-                    <li><span className="text-white">SUPER BONUS (300x bet):</span> Velvet Nights - 14 spins + all frames!</li>
+                    <li><span className="text-white">БОНУС (×100 ставки):</span> «Чёрное золото» или «Золотые хиты»</li>
+                    <li><span className="text-white">СУПЕРБОНУС (×300 ставки):</span> «Бархатная ночь» — 14 спинов и все рамки</li>
                   </ul>
                 </div>
 
                 <div>
-                  <h3 className="text-amber-400 font-bold mb-1">Retrigger</h3>
-                  <p>During Free Spins, landing scatters awards extra spins: 2 Scatters = +2 Spins, 3+ Scatters = +4 Spins.</p>
+                  <h3 className="text-amber-400 font-bold mb-1">Повторный запуск</h3>
+                  <p>Во время фриспинов 2 символа FS дают +2 спина, 3 и более — +4 спина.</p>
                 </div>
 
                 <div>
-                  <h3 className="text-amber-400 font-bold mb-1">Jackpots</h3>
-                  <p>Some golden frames contain jackpot symbols (MINI, MINOR, MAJOR, GRAND) for instant prizes based on your bet!</p>
+                  <h3 className="text-amber-400 font-bold mb-1">Джекпоты</h3>
+                  <p>Некоторые рамки содержат джекпоты (MINI, MAJOR, MEGA) — мгновенный приз от размера ставки.</p>
                 </div>
 
                 <div className="border-t border-white/10 pt-3">
-                  <p className="text-white/50 text-xs">RTP: 96.5% | Min Bet: $0.10 | Max Bet: $100</p>
+                  <p className="text-white/50 text-xs">RTP 96,5% · ставка от 5 до 5 000 ★</p>
                 </div>
               </div>
             </motion.div>
@@ -1478,14 +1398,14 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
               exit={{ scale: 0.9, opacity: 0 }}
               className="w-full max-w-sm rounded-xl p-5"
               style={{
-                background: 'linear-gradient(180deg, #1a1a1a 0%, #0d0d0d 100%)',
+                background: 'linear-gradient(180deg, #1c1236 0%, #140b2a 100%)',
                 border: '2px solid #D4AF37',
                 boxShadow: '0 0 30px rgba(212,175,55,0.3)'
               }}
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-center justify-between mb-4">
-                <h2 className="text-xl font-bold text-amber-400">BUY BONUS</h2>
+                <h2 className="text-xl font-bold text-amber-400">КУПИТЬ БОНУС</h2>
                 <button 
                   onClick={() => setShowBonusBuy(false)}
                   className="text-white/50 hover:text-white"
@@ -1501,7 +1421,7 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
                   <button
                     onClick={() => betIndex > 0 && setBetIndex(betIndex - 1)}
                     disabled={betIndex === 0}
-                    className="w-10 h-10 rounded-full flex items-center justify-center bg-[#333] border border-[#555] disabled:opacity-40 hover:bg-[#444]"
+                    className="w-10 h-10 rounded-full flex items-center justify-center bg-[#33235a] border border-[#555] disabled:opacity-40 hover:bg-[#3d2a6b]"
                     data-testid="bonus-buy-decrease-bet"
                   >
                     <Minus className="w-5 h-5 text-white" />
@@ -1510,7 +1430,7 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
                   <button
                     onClick={() => betIndex < BET_AMOUNTS.length - 1 && setBetIndex(betIndex + 1)}
                     disabled={betIndex === BET_AMOUNTS.length - 1}
-                    className="w-10 h-10 rounded-full flex items-center justify-center bg-[#333] border border-[#555] disabled:opacity-40 hover:bg-[#444]"
+                    className="w-10 h-10 rounded-full flex items-center justify-center bg-[#33235a] border border-[#555] disabled:opacity-40 hover:bg-[#3d2a6b]"
                     data-testid="bonus-buy-increase-bet"
                   >
                     <Plus className="w-5 h-5 text-white" />
@@ -1525,7 +1445,7 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
                   disabled={bonusBuyMutation.isPending || balance < currentBet * 100}
                   className="w-full p-4 rounded-lg transition-all disabled:opacity-50"
                   style={{
-                    background: 'linear-gradient(180deg, #333 0%, #1a1a1a 100%)',
+                    background: 'linear-gradient(180deg, #333 0%, #1c1236 100%)',
                     border: '2px solid #B8860B',
                   }}
                   data-testid="button-buy-regular-bonus"
@@ -1570,7 +1490,7 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
               </div>
 
               <div className="mt-4 text-center text-white/50 text-xs">
-                Your Balance: {formatStars(balance)} ★
+                Ваш баланс: {formatStars(balance)} ★
               </div>
             </motion.div>
           </motion.div>

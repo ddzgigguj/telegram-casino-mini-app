@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { gamesConfig, type GameType } from "@shared/schema";
 import { GameCard } from "@/components/GameCard";
+import { UpgradeArt, CasesArt } from "@/components/gs/TileArt";
 import { OnlineCounter } from "@/components/LiveFeed";
 import { LiveWinTicker } from "@/components/LiveWinTicker";
 import { PromoSlideshow } from "@/components/PromoSlideshow";
@@ -12,7 +13,7 @@ import { useLanguage } from "@/components/LanguageProvider";
 import { useTelegram } from "@/components/TelegramProvider";
 import { useAudio } from "@/components/AudioProvider";
 import { useToast } from "@/hooks/use-toast";
-import { Gift, MessageCircle, AlertTriangle, Package, TrendingUp, Users, ChevronRight } from "lucide-react";
+import { Gift, MessageCircle, AlertTriangle, Users } from "lucide-react";
 import { motion } from "framer-motion";
 import type { MainTab } from "@/components/shell/BottomNav";
 
@@ -70,19 +71,23 @@ export function GameLobby({ isVip, vipTier, totalDeposited, odejs, onSelectGame,
       <LiveWinTicker />
 
       {/* Featured: upgrader and cases */}
-      <div className="grid grid-cols-2 gap-2.5">
-        <motion.button whileTap={{ scale: 0.97 }} onClick={tap(() => onOpenTab("upgrade"))} className="relative overflow-hidden rounded-2xl p-3 text-left h-32 bg-gradient-to-br from-amber-400 to-orange-600">
-          <TrendingUp className="absolute -right-3 -bottom-3 w-24 h-24 text-white/20" />
-          <div className="relative text-[#1a1f3a]">
-            <div className="text-lg font-black leading-tight">Апгрейд</div>
-            <div className="text-xs font-medium opacity-80">Улучшай подарки до ×20</div>
+      <div className="grid grid-cols-2 gap-3">
+        <motion.button whileTap={{ scale: 0.96 }} onClick={tap(() => onOpenTab("upgrade"))} className="relative overflow-hidden rounded-[22px] text-left h-36" data-testid="featured-upgrade">
+          <UpgradeArt className="absolute inset-0 w-full h-full" />
+          <div className="absolute inset-0" style={{ background: "linear-gradient(165deg, rgba(12,5,30,.8), rgba(12,5,30,0) 60%)" }} />
+          <div className="absolute inset-0 rounded-[22px] pointer-events-none" style={{ boxShadow: "inset 0 2px 0 rgba(255,255,255,.28)" }} />
+          <div className="relative p-3.5">
+            <div className="font-display text-base font-extrabold text-white">Апгрейд</div>
+            <div className="text-xs font-medium text-white/85 max-w-[110px]">Подарки до ×20</div>
           </div>
         </motion.button>
-        <motion.button whileTap={{ scale: 0.97 }} onClick={tap(() => onOpenTab("cases"))} className="relative overflow-hidden rounded-2xl p-3 text-left h-32 bg-gradient-to-br from-indigo-500 to-violet-800">
-          <Package className="absolute -right-3 -bottom-3 w-24 h-24 text-white/15" />
-          <div className="relative">
-            <div className="text-lg font-black leading-tight">Кейсы</div>
-            <div className="text-xs text-white/75">NFT-подарки и звёзды</div>
+        <motion.button whileTap={{ scale: 0.96 }} onClick={tap(() => onOpenTab("cases"))} className="relative overflow-hidden rounded-[22px] text-left h-36" data-testid="featured-cases">
+          <CasesArt className="absolute inset-0 w-full h-full" />
+          <div className="absolute inset-0" style={{ background: "linear-gradient(165deg, rgba(12,5,30,.8), rgba(12,5,30,0) 60%)" }} />
+          <div className="absolute inset-0 rounded-[22px] pointer-events-none" style={{ boxShadow: "inset 0 2px 0 rgba(255,255,255,.28)" }} />
+          <div className="relative p-3.5">
+            <div className="font-display text-base font-extrabold text-white">Кейсы</div>
+            <div className="text-xs font-medium text-white/85 max-w-[110px]">NFT и звёзды внутри</div>
           </div>
         </motion.button>
       </div>
@@ -110,8 +115,7 @@ export function GameLobby({ isVip, vipTier, totalDeposited, odejs, onSelectGame,
       {/* Games */}
       <section id="games-section">
         <div className="flex items-center justify-between mb-2.5">
-          <h2 className="text-lg font-black">{t("games")}</h2>
-          <ChevronRight className="w-5 h-5 text-muted-foreground" />
+          <h2 className="font-display text-xl font-extrabold">{t("games")}</h2>
         </div>
 
         {gamesStatus?.disabled && !isAdmin && (
@@ -124,7 +128,7 @@ export function GameLobby({ isVip, vipTier, totalDeposited, odejs, onSelectGame,
           </div>
         )}
 
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-2 gap-3">
           {gamesConfig
             .filter((game) => game.id !== "aviamasters" && game.id !== "egypt")
             .map((game, index) => (

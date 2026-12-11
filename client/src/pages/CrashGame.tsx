@@ -436,20 +436,20 @@ export function CrashGame({ balance, onBalanceChange, onBack }: CrashGameProps) 
 
   // The main button, as in the reference: one wide button whose meaning follows the round
   let main: { title: string; sub?: string; onClick: () => void; style: string; testId: string };
-  if (phase === "betting" && hasBet) main = { title: "Отменить ставку", sub: `${formatStars(lastBetAmount)} ★`, onClick: cancelBet, style: "bg-[#2b2f4a]", testId: "button-cancel-bet" };
+  if (phase === "betting" && hasBet) main = { title: "Отменить ставку", sub: `${formatStars(lastBetAmount)} ★`, onClick: cancelBet, style: "muted", testId: "button-cancel-bet" };
   else if (phase === "betting" || phase === "preparing") main = phase === "preparing" && !hasBet
-    ? { title: "Сделать ставку", sub: "на следующий раунд", onClick: () => setSheetOpen(true), style: "bg-gradient-to-r from-[#5b6cff] to-[#8b5cff]", testId: "button-open-bet" }
+    ? { title: "Сделать ставку", sub: "на следующий раунд", onClick: () => setSheetOpen(true), style: "", testId: "button-open-bet" }
     : phase === "preparing"
-      ? { title: "Ставка принята", sub: `${formatStars(lastBetAmount)} ★`, onClick: () => {}, style: "bg-[#2b2f4a]", testId: "button-bet-locked" }
-      : { title: "Сделать ставку", onClick: () => setSheetOpen(true), style: "bg-gradient-to-r from-[#5b6cff] to-[#8b5cff]", testId: "button-open-bet" };
-  else if (inRound) main = { title: `Забрать ${formatStars(potential)} ★`, onClick: () => void cashOut(), style: "bg-gradient-to-r from-[#5b6cff] to-[#8b5cff]", testId: "button-cash-out" };
-  else if (queued) main = { title: "Отменить ставку", sub: `${formatStars(lastBetAmount)} ★ на следующий раунд`, onClick: cancelBet, style: "bg-[#2b2f4a]", testId: "button-cancel-bet" };
-  else main = { title: "Сделать ставку", sub: "на следующий раунд", onClick: () => setSheetOpen(true), style: "bg-gradient-to-r from-[#5b6cff] to-[#8b5cff]", testId: "button-open-bet" };
+      ? { title: "Ставка принята", sub: `${formatStars(lastBetAmount)} ★`, onClick: () => {}, style: "muted", testId: "button-bet-locked" }
+      : { title: "Сделать ставку", onClick: () => setSheetOpen(true), style: "", testId: "button-open-bet" };
+  else if (inRound) main = { title: `Забрать ${formatStars(potential)} ★`, onClick: () => void cashOut(), style: "green", testId: "button-cash-out" };
+  else if (queued) main = { title: "Отменить ставку", sub: `${formatStars(lastBetAmount)} ★ на следующий раунд`, onClick: cancelBet, style: "muted", testId: "button-cancel-bet" };
+  else main = { title: "Сделать ставку", sub: "на следующий раунд", onClick: () => setSheetOpen(true), style: "", testId: "button-open-bet" };
 
   const emptyText = phase === "betting" ? "Ставок пока нет — поставьте первым" : "В этом раунде без ставок";
 
   return (
-    <div className="h-screen flex flex-col overflow-hidden bg-[#161a2e]" data-testid="page-crash-game">
+    <div className="h-screen flex flex-col overflow-hidden bg-[#0f0821]" data-testid="page-crash-game">
       <GameHeader title="Ракета" balance={balance} onBack={onBack} gameType="crash" schemaGameType="crash" />
 
       {/* Top bar: sound, history, fairness, rules */}
@@ -464,7 +464,7 @@ export function CrashGame({ balance, onBalanceChange, onBack }: CrashGameProps) 
               key={history.length - i}
               initial={i === 0 ? { scale: 0, opacity: 0 } : false}
               animate={{ scale: 1, opacity: 1 }}
-              className={`px-2 py-1 rounded-lg text-xs font-bold whitespace-nowrap ${h >= 10 ? "bg-[#4a3a12] text-[#ffc94a]" : "bg-[#24305a] text-[#8fb0ff]"}`}
+              className={`px-2 py-1 rounded-lg text-xs font-bold whitespace-nowrap ${h >= 10 ? "bg-[#57400d] text-[#ffdb85]" : "bg-[#2a1c4c] text-[#c9b8ff]"}`}
               data-testid={`history-item-${i}`}
             >
               {fmtX(h)}
@@ -476,7 +476,12 @@ export function CrashGame({ balance, onBalanceChange, onBack }: CrashGameProps) 
       </div>
 
       {/* Stage */}
-      <div className="relative flex-1 min-h-[260px] overflow-hidden" style={{ background: "radial-gradient(120% 80% at 50% 40%, #232848 0%, #161a2e 70%)" }}>
+      <div className="relative flex-1 min-h-[260px] overflow-hidden" style={{ background: "radial-gradient(90% 60% at 75% 20%, #4b1d8f 0%, #26104f 45%, #120a2b 80%)" }}>
+        <svg viewBox="0 0 100 100" className="absolute right-[-12%] top-[4%] w-[46%] pointer-events-none opacity-90" aria-hidden="true">
+          <defs><linearGradient id="cr-pl" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#ffd98a" /><stop offset="1" stopColor="#e0335f" /></linearGradient></defs>
+          <circle cx="50" cy="50" r="30" fill="url(#cr-pl)" /><circle cx="40" cy="40" r="6" fill="#fff" opacity=".18" /><circle cx="60" cy="62" r="4" fill="#8f1a4c" opacity=".35" />
+          <ellipse cx="50" cy="52" rx="48" ry="9" fill="none" stroke="#ffe7b8" strokeWidth="2.5" opacity=".7" transform="rotate(-16 50 52)" />
+        </svg>
         <canvas ref={canvasRef} className="absolute inset-0 w-full h-full" data-testid="crash-canvas" />
 
         {/* Clouds before the launch */}
@@ -496,12 +501,12 @@ export function CrashGame({ balance, onBalanceChange, onBack }: CrashGameProps) 
         {/* Multiplier */}
         {phase === "running" && !hasCashedOut && (
           <div className="absolute inset-x-0 top-3 text-center pointer-events-none">
-            <span className="text-[56px] leading-none font-black text-white tabular-nums" style={{ textShadow: "0 6px 24px rgba(0,0,0,.5)" }} data-testid="multiplier-display">{fmtX(multiplier)}</span>
+            <span className="font-display text-[56px] leading-none font-black text-white tabular-nums" style={{ textShadow: "0 6px 24px rgba(0,0,0,.5)" }} data-testid="multiplier-display">{fmtX(multiplier)}</span>
           </div>
         )}
         {bigTopLeft && (
           <div className="absolute left-4 top-3 pointer-events-none">
-            <div className={`text-[52px] leading-none font-black tabular-nums ${roundOver ? "text-white/25" : "text-white"}`} data-testid="multiplier-display">{fmtX(multiplier)}</div>
+            <div className={`font-display text-[48px] leading-none font-black tabular-nums ${roundOver ? "text-white/25" : "text-white"}`} data-testid="multiplier-display">{fmtX(multiplier)}</div>
             {hasCashedOut && <div className="mt-1 text-white/90 font-semibold">Вы забрали {formatStars(cashOutPayout)} ★</div>}
           </div>
         )}
@@ -511,12 +516,12 @@ export function CrashGame({ balance, onBalanceChange, onBack }: CrashGameProps) 
           {phase === "betting" && (
             <motion.div className="absolute right-[14%] top-[28%] w-24 h-24 pointer-events-none" initial={{ opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 1.4 }}>
               <svg viewBox="0 0 100 100" className="absolute inset-0 -rotate-90">
-                <circle cx="50" cy="50" r="44" stroke="rgba(255,255,255,.08)" strokeWidth="5" fill="rgba(20,24,44,.6)" />
-                <circle cx="50" cy="50" r="44" stroke="#7b6cff" strokeWidth="5" fill="none" strokeLinecap="round"
+                <circle cx="50" cy="50" r="44" stroke="rgba(255,255,255,.08)" strokeWidth="5" fill="rgba(20,10,44,.65)" />
+                <circle cx="50" cy="50" r="44" stroke="#ffce6b" strokeWidth="5" fill="none" strokeLinecap="round"
                   strokeDasharray={2 * Math.PI * 44} strokeDashoffset={2 * Math.PI * 44 * (1 - phaseTimeLeft / BETTING_TIME)} />
               </svg>
               <div className="absolute inset-0 flex items-center justify-center">
-                <motion.span key={secondsLeft} initial={{ scale: 1.5, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="text-5xl font-black text-white">{secondsLeft}</motion.span>
+                <motion.span key={secondsLeft} initial={{ scale: 1.5, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="font-display text-5xl font-black text-white">{secondsLeft}</motion.span>
               </div>
             </motion.div>
           )}
@@ -534,7 +539,7 @@ export function CrashGame({ balance, onBalanceChange, onBack }: CrashGameProps) 
               transition={{ duration: 4, ease: "easeOut" }}
             >
               <ChuteIcon size={30} />
-              <div className="mt-0.5 px-2 py-0.5 rounded-full border border-[#3ddc84] bg-[#0f2a22]/90 text-white text-xs font-bold">{formatStars(chute.amount)} ★</div>
+              <div className="mt-0.5 px-2 py-0.5 rounded-full border border-[#3df0a2] bg-[#0f2a22]/90 text-white text-xs font-bold">{formatStars(chute.amount)} ★</div>
             </motion.div>
           )}
         </AnimatePresence>
@@ -557,31 +562,31 @@ export function CrashGame({ balance, onBalanceChange, onBack }: CrashGameProps) 
       </div>
 
       {/* Bottom panel */}
-      <div className="flex-shrink-0 px-3 pt-3 pb-5 space-y-3 bg-[#161a2e]">
+      <div className="flex-shrink-0 px-3.5 pt-3.5 pb-5 space-y-3 bg-[#180f2e] rounded-t-3xl -mt-5 relative z-10 shadow-[inset_0_1px_0_rgba(255,255,255,.12)]">
         <motion.button
           whileTap={{ scale: 0.97 }}
           onClick={main.onClick}
-          className={`w-full rounded-2xl text-white py-3 ${main.style} shadow-[0_8px_24px_rgba(91,108,255,.25)]`}
+          className={`gs-cta !flex-col !gap-0 py-2 ${main.style === "muted" ? "!bg-[#33235a] !text-white !shadow-none" : main.style}`}
           data-testid={main.testId}
         >
-          <div className="font-bold text-base leading-tight">{main.title}</div>
-          {main.sub && <div className="text-xs text-white/75 leading-tight mt-0.5">{main.sub}</div>}
+          <div className="text-base leading-tight">{main.title}</div>
+          {main.sub && <div className="text-xs font-body font-medium opacity-75 leading-tight mt-0.5">{main.sub}</div>}
         </motion.button>
 
         {showMe ? (
           <div>
             <div className="text-xs text-white/60 mb-1.5">Игроков 1 · банк <b className="text-white">{formatStars(lastBetAmount)}</b> ★</div>
-            <div className={`flex items-center gap-3 rounded-xl px-3 py-2 border ${hasCashedOut ? "border-[#3ddc84]/50 bg-[#123327]" : "border-[#6b6cff]/60 bg-[#1f2346]"}`}>
+            <div className={`flex items-center gap-3 rounded-xl px-3 py-2 border ${hasCashedOut ? "border-[#3df0a2]/50 bg-[#123327]" : "border-[#ffce6b]/50 bg-[#2a1c4c]"}`}>
               {user?.photoUrl
                 ? <img src={user.photoUrl} alt="" className="w-9 h-9 rounded-full object-cover" />
-                : <div className="w-9 h-9 rounded-full bg-gradient-to-br from-[#5b6cff] to-[#8b5cff] flex items-center justify-center text-white font-bold">{(user?.firstName ?? "Я").slice(0, 1)}</div>}
+                : <div className="w-9 h-9 rounded-full bg-gradient-to-br from-[#ffce6b] to-[#e0335f] flex items-center justify-center text-white font-bold">{(user?.firstName ?? "Я").slice(0, 1)}</div>}
               <div className="flex-1">
                 <div className="text-white font-semibold text-sm">Вы</div>
                 <div className="text-white/70 text-xs">{formatStars(lastBetAmount)} ★</div>
               </div>
-              {myMult && <div className={`text-sm font-bold ${hasCashedOut ? "text-[#3ddc84]" : "text-white/80"}`}>×{myMult.toFixed(2).replace(".", ",")}</div>}
+              {myMult && <div className={`text-sm font-bold ${hasCashedOut ? "text-[#3df0a2]" : "text-white/80"}`}>×{myMult.toFixed(2).replace(".", ",")}</div>}
               {(myMult || roundOver) && (
-                <div className={`w-20 text-right text-sm font-bold ${hasCashedOut ? "text-[#3ddc84]" : roundOver ? "text-[#ff6b6b]" : "text-white"}`}>
+                <div className={`w-20 text-right text-sm font-bold ${hasCashedOut ? "text-[#3df0a2]" : roundOver ? "text-[#ff6b6b]" : "text-white"}`}>
                   {hasCashedOut ? formatStars(cashOutPayout) : roundOver ? "0" : formatStars(potential)} ★
                 </div>
               )}
@@ -597,7 +602,7 @@ export function CrashGame({ balance, onBalanceChange, onBack }: CrashGameProps) 
         {sheetOpen && (
           <motion.div className="fixed inset-0 z-[70] bg-black/60 flex items-end" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setSheetOpen(false)}>
             <motion.div
-              className="w-full rounded-t-3xl bg-[#1d2138] px-4 pt-3 pb-6 space-y-3"
+              className="w-full rounded-t-3xl bg-[#1c1236] px-4 pt-3 pb-6 space-y-3"
               initial={{ y: 400 }} animate={{ y: 0 }} exit={{ y: 400 }} transition={{ type: "spring", damping: 28, stiffness: 300 }}
               onClick={(e) => e.stopPropagation()}
             >
@@ -607,39 +612,39 @@ export function CrashGame({ balance, onBalanceChange, onBack }: CrashGameProps) 
                 <button onClick={() => setSheetOpen(false)} className="text-white/60"><X className="w-5 h-5" /></button>
               </div>
 
-              <div className="rounded-xl bg-[#14172b] p-1 flex">
-                <div className="flex-1 text-center py-2 rounded-lg bg-[#2b3058] text-white text-sm font-semibold">Балансом</div>
+              <div className="rounded-xl bg-[#0d0720] p-1 flex">
+                <div className="flex-1 text-center py-2 rounded-lg bg-[#33235a] text-white text-sm font-semibold">Балансом</div>
               </div>
 
               <div className="text-xs text-white/60">Сумма ставки</div>
               <div className="flex items-center gap-2">
-                <button onClick={() => { sfx.click(); setBetAmount((v) => Math.max(gameConfig.minBet, Math.round(v / 2))); }} className="w-11 h-11 rounded-xl bg-[#2b3058] text-white flex items-center justify-center"><Minus className="w-4 h-4" /></button>
-                <div className="flex-1 h-11 rounded-xl bg-[#14172b] flex items-center justify-center gap-1">
+                <button onClick={() => { sfx.click(); setBetAmount((v) => Math.max(gameConfig.minBet, Math.round(v / 2))); }} className="w-11 h-11 rounded-xl bg-[#33235a] text-white flex items-center justify-center"><Minus className="w-4 h-4" /></button>
+                <div className="flex-1 h-11 rounded-xl bg-[#0d0720] flex items-center justify-center gap-1">
                   <input type="number" inputMode="decimal" value={betAmount} onChange={(e) => setBetAmount(Math.max(0, parseFloat(e.target.value) || 0))} className="w-28 bg-transparent text-center text-white text-xl font-bold outline-none" data-testid="input-bet-amount" />
                   <span className="text-[#ffc94a]">★</span>
                 </div>
-                <button onClick={() => { sfx.click(); setBetAmount((v) => Math.min(gameConfig.maxBet, v * 2)); }} className="w-11 h-11 rounded-xl bg-[#2b3058] text-white flex items-center justify-center"><Plus className="w-4 h-4" /></button>
+                <button onClick={() => { sfx.click(); setBetAmount((v) => Math.min(gameConfig.maxBet, v * 2)); }} className="w-11 h-11 rounded-xl bg-[#33235a] text-white flex items-center justify-center"><Plus className="w-4 h-4" /></button>
               </div>
               <div className="flex gap-1.5">
                 {CHIPS.map((c) => (
-                  <button key={c} onClick={() => { sfx.chips(); setBetAmount(c); }} className={`flex-1 h-9 rounded-lg text-sm font-bold ${betAmount === c ? "bg-[#5b6cff] text-white" : "bg-[#2b3058] text-white/80"}`}>{c}</button>
+                  <button key={c} onClick={() => { sfx.chips(); setBetAmount(c); }} className={`flex-1 h-9 rounded-lg text-sm font-bold ${betAmount === c ? "bg-[#ffce6b] text-[#3a1c02]" : "bg-[#33235a] text-white/80"}`}>{c}</button>
                 ))}
-                <button onClick={() => { sfx.chips(); setBetAmount(Math.floor(Math.min(balance, gameConfig.maxBet))); }} className="flex-1 h-9 rounded-lg text-sm font-bold bg-[#2b3058] text-white/80">Всё</button>
+                <button onClick={() => { sfx.chips(); setBetAmount(Math.floor(Math.min(balance, gameConfig.maxBet))); }} className="flex-1 h-9 rounded-lg text-sm font-bold bg-[#33235a] text-white/80">Всё</button>
               </div>
 
-              <div className="flex items-center justify-between rounded-xl bg-[#14172b] px-3 h-12">
+              <div className="flex items-center justify-between rounded-xl bg-[#0d0720] px-3 h-12">
                 <div className="flex items-center gap-2">
                   <Switch checked={autoCashout} onCheckedChange={(v) => { sfx.click(); setAutoCashout(v); }} data-testid="switch-auto-cashout" />
                   <span className="text-sm text-white/85">Автовывод</span>
                 </div>
                 <div className={`flex items-center gap-1 ${autoCashout ? "" : "opacity-40"}`}>
-                  <button disabled={!autoCashout} onClick={() => setAutoCashoutAt((v) => Math.max(1.1, Math.round((v - 0.1) * 100) / 100))} className="w-7 h-7 rounded bg-[#2b3058] text-white flex items-center justify-center"><Minus className="w-3 h-3" /></button>
+                  <button disabled={!autoCashout} onClick={() => setAutoCashoutAt((v) => Math.max(1.1, Math.round((v - 0.1) * 100) / 100))} className="w-7 h-7 rounded bg-[#33235a] text-white flex items-center justify-center"><Minus className="w-3 h-3" /></button>
                   <span className="w-14 text-center text-white font-bold tabular-nums" data-testid="input-auto-cashout">{autoCashoutAt.toFixed(2).replace(".", ",")}</span>
-                  <button disabled={!autoCashout} onClick={() => setAutoCashoutAt((v) => Math.min(1000, Math.round((v + 0.1) * 100) / 100))} className="w-7 h-7 rounded bg-[#2b3058] text-white flex items-center justify-center"><Plus className="w-3 h-3" /></button>
+                  <button disabled={!autoCashout} onClick={() => setAutoCashoutAt((v) => Math.min(1000, Math.round((v + 0.1) * 100) / 100))} className="w-7 h-7 rounded bg-[#33235a] text-white flex items-center justify-center"><Plus className="w-3 h-3" /></button>
                 </div>
               </div>
 
-              <motion.button whileTap={{ scale: 0.97 }} onClick={placeBet} className="w-full py-3.5 rounded-2xl font-bold text-white bg-gradient-to-r from-[#5b6cff] to-[#8b5cff]" data-testid="button-place-bet">
+              <motion.button whileTap={{ scale: 0.97 }} onClick={placeBet} className="gs-cta" data-testid="button-place-bet">
                 Поставить {formatStars(betAmount)} ★
               </motion.button>
               <div className="text-center text-xs text-white/40">Баланс: {formatStars(balance)} ★</div>
@@ -652,12 +657,12 @@ export function CrashGame({ balance, onBalanceChange, onBack }: CrashGameProps) 
       <AnimatePresence>
         {rulesOpen && (
           <motion.div className="fixed inset-0 z-[70] bg-black/60 flex items-center justify-center p-5" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setRulesOpen(false)}>
-            <motion.div className="w-full max-w-sm rounded-2xl bg-[#1d2138] p-4 text-white space-y-2" initial={{ scale: 0.9 }} animate={{ scale: 1 }} onClick={(e) => e.stopPropagation()}>
+            <motion.div className="w-full max-w-sm rounded-2xl bg-[#1c1236] p-4 text-white space-y-2" initial={{ scale: 0.9 }} animate={{ scale: 1 }} onClick={(e) => e.stopPropagation()}>
               <div className="text-lg font-bold">Как играть</div>
               <p className="text-sm text-white/75">Сделайте ставку до старта. Ракета взлетает, множитель растёт. Нажмите «Забрать», пока ракета не взорвалась: выигрыш = ставка × множитель.</p>
               <p className="text-sm text-white/75">Автовывод сам заберёт выигрыш на выбранном множителе — даже если пропадёт связь.</p>
               <p className="text-sm text-white/75">Точка взрыва создаётся на сервере до старта раунда и не передаётся в приложение.</p>
-              <button className="w-full mt-2 py-2.5 rounded-xl bg-[#2b3058] font-semibold" onClick={() => setRulesOpen(false)}>Понятно</button>
+              <button className="w-full mt-2 py-2.5 rounded-xl bg-[#33235a] font-semibold" onClick={() => setRulesOpen(false)}>Понятно</button>
             </motion.div>
           </motion.div>
         )}
@@ -672,18 +677,18 @@ function RocketRider({ flame }: { flame: boolean }) {
     <svg width="150" height="96" viewBox="0 0 150 96" style={{ overflow: "visible" }}>
       {flame && (
         <g>
-          <motion.path d="M22 60 Q-6 66 22 72 Z" fill="#ffb020" animate={{ d: ["M22 60 Q-6 66 22 72 Z", "M22 60 Q-16 66 22 72 Z", "M22 60 Q-6 66 22 72 Z"] }} transition={{ repeat: Infinity, duration: 0.18 }} />
+          <path d="M22 60 Q-6 66 22 72 Z" fill="#ffb020"><animate attributeName="d" values="M22 60 Q-6 66 22 72 Z;M22 60 Q-16 66 22 72 Z;M22 60 Q-6 66 22 72 Z" dur="0.18s" repeatCount="indefinite" /></path>
           <path d="M22 62 Q6 66 22 70 Z" fill="#fff3b0" />
         </g>
       )}
       {/* rocket */}
-      <path d="M30 56 L18 46 L22 60 Z" fill="#e8ecf8" />
-      <path d="M30 76 L18 86 L22 72 Z" fill="#e8ecf8" />
-      <rect x="22" y="56" width="92" height="20" rx="10" fill="#ffc531" />
-      <rect x="22" y="56" width="92" height="7" rx="3.5" fill="#ffe17a" />
-      <path d="M110 56 Q140 66 110 76 Z" fill="#f2f4fb" />
-      <rect x="24" y="58" width="8" height="16" rx="2" fill="#2b3058" />
-      <circle cx="96" cy="66" r="6" fill="#2b3058" />
+      <path d="M30 56 L18 44 L22 60 Z" fill="#e0335f" />
+      <path d="M30 76 L18 88 L22 72 Z" fill="#a3163a" />
+      <rect x="22" y="56" width="92" height="20" rx="10" fill="#f6f1ff" /><rect x="22" y="69" width="92" height="7" rx="3.5" fill="#c9bbe8" />
+      <rect x="40" y="56" width="6" height="20" fill="#f6b53f" />
+      <path d="M110 56 Q142 66 110 76 Z" fill="#f6b53f" />
+      <rect x="24" y="58" width="8" height="16" rx="2" fill="#33235a" />
+      <circle cx="96" cy="66" r="6" fill="#33235a" />
       <circle cx="96" cy="66" r="3.5" fill="#7fc8ff" />
       {/* pilot: fox in a space helmet */}
       <path d="M52 56 Q50 40 62 34 L78 34 Q90 40 88 56 Z" fill="#ff8a3d" />
@@ -732,8 +737,8 @@ function PilotOnChute() {
 function Clouds() {
   return (
     <svg className="absolute inset-0 w-full h-full" viewBox="0 0 400 100" preserveAspectRatio="none">
-      <path d="M0 60 Q30 30 60 50 Q80 20 120 45 Q150 25 180 50 Q210 30 250 48 Q280 22 320 46 Q350 30 400 50 L400 100 L0 100Z" fill="#262b4a" />
-      <path d="M0 78 Q40 55 80 72 Q110 50 150 70 Q190 52 230 72 Q270 55 310 70 Q350 55 400 72 L400 100 L0 100Z" fill="#1d2140" />
+      <path d="M0 60 Q30 30 60 50 Q80 20 120 45 Q150 25 180 50 Q210 30 250 48 Q280 22 320 46 Q350 30 400 50 L400 100 L0 100Z" fill="#2c1856" />
+      <path d="M0 78 Q40 55 80 72 Q110 50 150 70 Q190 52 230 72 Q270 55 310 70 Q350 55 400 72 L400 100 L0 100Z" fill="#1f1040" />
     </svg>
   );
 }

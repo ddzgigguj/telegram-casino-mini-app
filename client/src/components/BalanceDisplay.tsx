@@ -17,11 +17,11 @@ export function BalanceDisplay({ className = "", onClick }: BalanceDisplayProps)
   const { user } = useTelegram();
   return (
     <button
-      className={`flex items-center rounded-lg panel-soft px-2 py-1 ${className}`}
+      className={`flex items-center rounded-full bg-black/40 ring-1 ring-white/10 px-3 h-9 flex-shrink-0 ${className}`}
       onClick={onClick}
       data-testid="button-balance"
     >
-      <span data-testid="text-balance"><Stars value={user?.starsBalance ?? 0} className="text-xs" iconClass="w-3 h-3" /></span>
+      <span data-testid="text-balance"><Stars value={user?.starsBalance ?? 0} className="text-sm" iconClass="w-4 h-4" /></span>
     </button>
   );
 }
@@ -29,8 +29,8 @@ export function BalanceDisplay({ className = "", onClick }: BalanceDisplayProps)
 /** Read-only balance for game screens. */
 export function GameBalanceDisplay({ balance, className = "" }: { balance: number; className?: string }) {
   return (
-    <div className={`flex items-center rounded-lg panel-soft px-2 py-1 ${className}`} data-testid="game-balance-display">
-      <span data-testid="text-game-balance"><Stars value={balance} className="text-xs" iconClass="w-3 h-3" /></span>
+    <div className={`flex items-center rounded-full bg-black/40 ring-1 ring-white/10 px-3 h-9 flex-shrink-0 ${className}`} data-testid="game-balance-display">
+      <span data-testid="text-game-balance"><Stars value={balance} className="text-sm" iconClass="w-4 h-4" /></span>
     </div>
   );
 }

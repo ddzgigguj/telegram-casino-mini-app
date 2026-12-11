@@ -1,3 +1,4 @@
+import { GsMark } from "@/components/gs/Logo";
 import { sendSocketAuth } from "@/lib/auth";
 import { USER_QUERY_KEY } from "@/lib/auth";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
@@ -434,7 +435,7 @@ export function PokerLobby({ balance, onBack, onJoinTable, onOpenWallet }: Poker
 
   return (
     <div className="min-h-screen bg-[#0a0a1a]" data-testid="page-poker-lobby">
-      <header className="sticky top-0 z-50 bg-[#0a0a1a]/95 backdrop-blur-lg border-b border-indigo-900/30">
+      <header className="sticky top-0 z-50 bg-[#0a0a1a]/95 backdrop-blur-lg border-b border-violet-900/30">
         <div className="px-4 py-3 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <Button
@@ -444,17 +445,15 @@ export function PokerLobby({ balance, onBack, onJoinTable, onOpenWallet }: Poker
                 hapticFeedback("light");
                 onBack();
               }}
-              className="w-9 h-9 text-white hover:bg-indigo-900/30"
+              className="w-9 h-9 text-white hover:bg-violet-900/30"
               data-testid="button-back"
             >
               <ArrowLeft className="w-5 h-5" />
             </Button>
             <div className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center">
-                <span className="text-white font-bold text-sm">PP</span>
-              </div>
+              <GsMark className="w-8 h-8" />
               <div>
-                <h1 className="text-lg font-bold text-white">PapaPoker</h1>
+                <h1 className="font-display text-lg font-extrabold text-white">Покер</h1>
               </div>
             </div>
           </div>
@@ -471,7 +470,7 @@ export function PokerLobby({ balance, onBack, onJoinTable, onOpenWallet }: Poker
               compact={true}
             />
             {user?.photoUrl ? (
-              <img src={user.photoUrl} className="w-9 h-9 rounded-full border-2 border-indigo-500" alt="" />
+              <img src={user.photoUrl} className="w-9 h-9 rounded-full border-2 border-violet-500" alt="" />
             ) : (
               <div className="w-9 h-9 rounded-full bg-gradient-to-br from-purple-500 to-pink-500 flex items-center justify-center text-white font-bold text-sm">
                 {user?.firstName?.[0] || "?"}
@@ -585,7 +584,7 @@ export function PokerLobby({ balance, onBack, onJoinTable, onOpenWallet }: Poker
             }}
             className={`relative overflow-hidden rounded-2xl p-4 transition-all ${
               selectedCategory === "spin_go" 
-                ? "ring-2 ring-cyan-400 ring-offset-2 ring-offset-[#0a0a1a]" 
+                ? "ring-2 ring-amber-400 ring-offset-2 ring-offset-[#0a0a1a]" 
                 : ""
             }`}
             style={{ background: "linear-gradient(135deg, #0891b2 0%, #0e7490 100%)" }}
@@ -661,7 +660,7 @@ export function PokerLobby({ balance, onBack, onJoinTable, onOpenWallet }: Poker
 
             {isLoading ? (
               <div className="flex items-center justify-center py-12">
-                <div className="animate-spin w-8 h-8 border-2 border-indigo-500 border-t-transparent rounded-full" />
+                <div className="animate-spin w-8 h-8 border-2 border-violet-500 border-t-transparent rounded-full" />
               </div>
             ) : (
               <div className="space-y-3">
@@ -672,7 +671,7 @@ export function PokerLobby({ balance, onBack, onJoinTable, onOpenWallet }: Poker
                   return (
                     <div key={limit} className="space-y-2">
                       <div className="flex items-center gap-2 mb-2">
-                        <span className="text-sm font-bold text-indigo-400">{limit}</span>
+                        <span className="text-sm font-bold text-violet-400">{limit}</span>
                         <span className="text-xs text-zinc-500">
                           ${limitTables[0].smallBlind}/${limitTables[0].bigBlind}
                         </span>
@@ -689,7 +688,7 @@ export function PokerLobby({ balance, onBack, onJoinTable, onOpenWallet }: Poker
                           className={`w-full rounded-xl p-4 transition-all border ${
                             table.currentPlayers > 0 
                               ? "bg-gradient-to-r from-[#12122a] to-green-950/30 border-green-700/40 hover:border-green-600/60" 
-                              : "bg-[#12122a] hover:bg-[#1a1a3a] border-indigo-900/30"
+                              : "bg-[#12122a] hover:bg-[#1a1a3a] border-violet-900/30"
                           }`}
                           data-testid={`table-${table.id}`}
                         >

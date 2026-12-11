@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { Express } from "express";
 import { z } from "zod";
 import { and, asc, eq, inArray, isNull, isNotNull, sql, desc } from "drizzle-orm";
@@ -41,8 +42,21 @@ async function callBotApi<T>(method: string, form: Record<string, unknown>): Pro
   return bot._request(method, { form: payload }) as Promise<T>;
 }
 
+const TRANSLIT: Record<string, string> = {
+  а: "a", б: "b", в: "v", г: "g", д: "d", е: "e", ё: "yo", ж: "zh", з: "z", и: "i", й: "y", к: "k", л: "l", м: "m",
+  н: "n", о: "o", п: "p", р: "r", с: "s", т: "t", у: "u", ф: "f", х: "h", ц: "ts", ч: "ch", ш: "sh", щ: "sch",
+  ъ: "", ы: "y", ь: "", э: "e", ю: "yu", я: "ya",
+};
+
+/**
+ * Stable collection id. Latin names keep the id Telegram gifts are matched by ("Plush Pepe" -> "plushpepe").
+ * Cyrillic is transliterated and any other script is hashed, so two different names never share one id.
+ */
 export function collectionIdFromBaseName(baseName: string): string {
-  return baseName.toLowerCase().replace(/[^a-z0-9]/g, "") || "unknown";
+  const name = baseName.trim().toLowerCase();
+  const latin = name.replace(/[а-яё]/g, (c) => TRANSLIT[c] ?? "").replace(/[^a-z0-9]/g, "").slice(0, 48);
+  if (latin) return latin;
+  return `gift-${createHash("sha1").update(name).digest("hex").slice(0, 12)}`;
 }
 
 async function getConnectionId(): Promise<string | null> {
@@ -567,15 +581,21 @@ export function registerGiftRoutes(app: Express) {
         imageUrl: z.string().trim().url().max(500).nullable().optional(),
         isActive: z.boolean(),
       }).parse(req.body);
-      const id = data.id || collectionIdFromBaseName(data.name);
-      const [row] = await db.insert(giftCollections)
-        .values({ id, name: data.name, priceStars: roundMoney(data.priceStars), imageUrl: data.imageUrl ?? null, isActive: data.isActive })
-        .onConflictDoUpdate({
-          target: giftCollections.id,
-          set: { name: data.name, priceStars: roundMoney(data.priceStars), imageUrl: data.imageUrl ?? null, isActive: data.isActive, updatedAt: new Date() },
-        })
+      const values = { name: data.name, priceStars: roundMoney(data.priceStars), imageUrl: data.imageUrl ?? null, isActive: data.isActive };
+
+      if (data.id) {
+        const [row] = await db.update(giftCollections).set({ ...values, updatedAt: new Date() }).where(eq(giftCollections.id, data.id)).returning();
+        if (!row) throw new NotFoundError("Collection not found");
+        return res.json(row);
+      }
+
+      // Adding a new one must never overwrite an existing collection
+      const [created] = await db.insert(giftCollections)
+        .values({ id: collectionIdFromBaseName(data.name), ...values })
+        .onConflictDoNothing()
         .returning();
-      res.json(row);
+      if (!created) return res.status(409).json({ error: "A collection with this name already exists", errorRu: `NFT «${data.name}» уже есть в списке` });
+      res.json(created);
     } catch (error) {
       sendError(res, error, "Gift collection save error");
     }

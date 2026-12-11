@@ -2,8 +2,12 @@ import { USER_QUERY_KEY } from "@/lib/auth";
 import { useState, useEffect, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "framer-motion";
-import { Minus, Plus, Share2 } from "lucide-react";
-import { GameHeader } from "@/components/GameHeader";
+import { Share2 } from "lucide-react";
+import { GameShell, HistoryStrip, type Chip } from "@/components/gs/GameShell";
+import { WinFx, type Win } from "@/components/gs/WinFx";
+import { StakeRow } from "@/components/BettingPanel";
+import { TurtleArt } from "@/components/gs/TileArt";
+import { StarIcon } from "@/components/shell/StarIcon";
 import { useTelegram } from "@/components/TelegramProvider";
 import { starsGameConfig, formatStars } from "@/lib/stars";
 import { apiRequest } from "@/lib/queryClient";
@@ -27,7 +31,6 @@ const TURTLES: { id: TurtleColor; name: string; shell: string; dark: string; ski
 ];
 const MULTIPLIER = 2.91;
 const RACE_MS = 5200;
-const CHIPS = [50, 100, 500, 1000];
 
 interface RaceResult {
   selectedTurtle: TurtleColor;
@@ -51,7 +54,8 @@ export function TurtleRaceGame({ balance, onBalanceChange, onBack }: TurtleRaceG
   const [phase, setPhase] = useState<"idle" | "countdown" | "racing" | "done">("idle");
   const [count, setCount] = useState(3);
   const [result, setResult] = useState<RaceResult | null>(null);
-  const [history, setHistory] = useState<{ winner: TurtleColor; isWin: boolean }[]>([]);
+  const [history, setHistory] = useState<Chip[]>([]);
+  const [win, setWin] = useState<Win | null>(null);
   const rafRef = useRef<number>();
 
   useEffect(() => {
@@ -83,8 +87,8 @@ export function TurtleRaceGame({ balance, onBalanceChange, onBack }: TurtleRaceG
       setPhase("done");
       onBalanceChange(data.newBalance);
       queryClient.invalidateQueries({ queryKey: USER_QUERY_KEY });
-      setHistory((h) => [{ winner: data.winner, isWin: data.isWin }, ...h.slice(0, 14)]);
-      if (data.isWin) { sfx.bigWin(); hapticFeedback("heavy"); } else { sfx.lose(); hapticFeedback("rigid"); }
+      setHistory((h) => [{ label: TURTLES.find((x) => x.id === data.winner)!.name, tone: data.isWin ? "win" : "lose" } as Chip, ...h].slice(0, 15));
+      if (data.isWin) { sfx.bigWin(); hapticFeedback("heavy"); setWin({ id: Date.now(), amount: data.payout, mult: MULTIPLIER }); } else { sfx.lose(); hapticFeedback("rigid"); }
     };
     rafRef.current = requestAnimationFrame(tick);
   };
@@ -99,6 +103,7 @@ export function TurtleRaceGame({ balance, onBalanceChange, onBack }: TurtleRaceG
     hapticFeedback("medium");
     sfx.chips();
     setResult(null);
+    setWin(null);
     setPositions({ red: 0, blue: 0, yellow: 0 });
     let data: RaceResult;
     try {
@@ -120,41 +125,70 @@ export function TurtleRaceGame({ balance, onBalanceChange, onBack }: TurtleRaceG
 
   const leader = (Object.entries(positions) as [TurtleColor, number][]).sort((a, b) => b[1] - a[1])[0]?.[0];
 
-  return (
-    <div className="h-screen flex flex-col overflow-hidden bg-[#0f2a14]" data-testid="page-turtle-game">
-      <GameHeader title="Черепашьи бега" balance={balance} onBack={onBack} gameType="turtle" schemaGameType="turtle" />
-
-      {/* History */}
-      <div className="flex gap-1.5 overflow-x-auto hide-scrollbar px-3 py-2 flex-shrink-0">
-        {history.length === 0 && <span className="text-xs text-white/40">Здесь будут победители забегов</span>}
-        {history.map((h, i) => {
-          const t = TURTLES.find((x) => x.id === h.winner)!;
+  const dock = (
+    <div className="space-y-2.5">
+      <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Выберите черепаху">
+        {TURTLES.map((t) => {
+          const on = selected === t.id;
           return (
-            <span key={history.length - i} className={`flex items-center gap-1 px-2 py-1 rounded-full text-xs font-bold ${h.isWin ? "bg-emerald-500/25 text-emerald-300" : "bg-white/10 text-white/60"}`}>
-              <span className="w-2.5 h-2.5 rounded-full" style={{ background: t.shell }} />{t.name}
-            </span>
+            <button
+              key={t.id}
+              role="radio"
+              aria-checked={on}
+              disabled={busy}
+              onClick={() => { sfx.click(); hapticFeedback("light"); setSelected(t.id); }}
+              className={`relative rounded-2xl pt-1 pb-1.5 flex flex-col items-center transition-all ${on ? "-translate-y-0.5" : ""}`}
+              style={{ background: on ? `linear-gradient(180deg, ${t.shell}55, #2a1c4c)` : "#2a1c4c", boxShadow: on ? `inset 0 0 0 2px ${t.shell}` : undefined }}
+              data-testid={`button-turtle-${t.id}`}
+            >
+              <svg viewBox="-60 -40 135 80" className="w-16 h-9"><TurtleArt shell={t.shell} dark={t.dark} /></svg>
+              <span className="text-xs font-bold text-white">{t.name}</span>
+            </button>
           );
         })}
       </div>
+      <StakeRow value={bet} onChange={setBet} min={gameConfig.minBet} max={Math.min(gameConfig.maxBet, Math.max(gameConfig.minBet, balance))} disabled={busy} />
+      <button disabled={busy || bet > balance} onClick={() => void start()} className="gs-cta" data-testid="button-play-again">
+        {busy ? "Забег идёт…" : bet > balance ? "Недостаточно звёзд" : <>Старт · {formatStars(bet)}<StarIcon className="w-5 h-5 [&_path]:fill-[#3a1c02]" /></>}
+      </button>
+    </div>
+  );
+
+  return (
+    <GameShell
+      title="Черепашьи бега"
+      game="turtle"
+      balance={balance}
+      onBack={onBack}
+      testId="page-turtle-game"
+      scene="linear-gradient(180deg, #37c3ff 0%, #9ff0ff 34%, #2f9a52 34.2%, #1f6d3a 100%)"
+      dock={dock}
+    >
+      {/* stands */}
+      <div className="absolute inset-x-0 top-0 h-[34%] overflow-hidden pointer-events-none" aria-hidden="true">
+        <div className="absolute left-[10%] top-11 w-14 h-5 rounded-full bg-white/70" /><div className="absolute right-[12%] top-14 w-20 h-6 rounded-full bg-white/60" />
+        <div className="absolute inset-x-0 bottom-0 h-12" style={{ background: "repeating-linear-gradient(90deg,#7b3fe4 0 24px,#ff4f81 24px 48px,#ffce6b 48px 72px)", clipPath: "polygon(0 40%, 100% 0, 100% 100%, 0 100%)" }} />
+      </div>
+      <div className="relative z-10 [&_span.text-xs]:text-[#0b3b5c] [&_span.text-xs]:font-semibold"><HistoryStrip items={history} empty={`Выберите черепаху · победа ×${MULTIPLIER}`} /></div>
 
       {/* Track */}
-      <div className="relative mx-3 rounded-2xl overflow-hidden flex-1 min-h-[220px] border-4 border-[#2e5a1e]" style={{ background: "repeating-linear-gradient(90deg,#4f9a35 0 28px,#56a63a 28px 56px)" }}>
-        <div className="absolute inset-y-0 left-[8%] w-1 bg-white/70" />
-        <div className="absolute inset-y-0 right-[6%] w-4" style={{ background: "repeating-conic-gradient(#fff 0 25%, #111 0 50%) 0 0/8px 8px" }} />
-        <div className="absolute inset-0 flex flex-col justify-around py-3">
-          {TURTLES.map((t) => {
+      <div className="relative mx-3 mb-3 mt-auto rounded-[22px] overflow-hidden flex-1 min-h-[220px] max-h-[360px]" style={{ background: "#c58a4a", boxShadow: "inset 0 0 0 4px #8a5a2b, 0 10px 24px rgba(0,0,0,.35)" }}>
+        <div className="absolute inset-y-0 left-[9%] w-1.5 bg-white/80" />
+        <div className="absolute inset-y-0 right-[5%] w-5" style={{ background: "repeating-conic-gradient(#fff 0 25%, #1b1030 0 50%) 0 0/10px 10px" }} />
+        <div className="absolute inset-0 flex flex-col justify-around py-2">
+          {TURTLES.map((t, i) => {
             const pos = positions[t.id];
             const isWinner = phase === "done" && result?.winner === t.id;
             return (
-              <div key={t.id} className="relative h-[28%] mx-2 rounded-xl" style={{ background: "linear-gradient(#c69a5a,#b4884b)", boxShadow: "inset 0 3px 0 rgba(0,0,0,.15), inset 0 -3px 0 rgba(255,255,255,.12)" }}>
-                {selected === t.id && <div className="absolute inset-0 rounded-xl ring-2 ring-white/70" />}
-                <div className="absolute left-2 top-1 text-[10px] font-bold text-black/40">{t.name}</div>
-                <div className="absolute top-1/2" style={{ left: `calc(${4 + pos * 0.8}% )`, transform: "translateY(-50%)" }}>
+              <div key={t.id} className="relative h-[30%] mx-1.5 rounded-xl" style={{ background: i % 2 ? "#d39a58" : "#cb914f", boxShadow: "inset 0 2px 0 rgba(255,255,255,.18), inset 0 -2px 0 rgba(0,0,0,.12)" }}>
+                {selected === t.id && <div className="absolute inset-0 rounded-xl ring-2 ring-[#ffce6b]" />}
+                <span className="absolute left-2 top-1 text-[10px] font-display font-bold text-black/35">{i + 1}</span>
+                <div className="absolute top-1/2" style={{ left: `calc(${3 + pos * 0.78}%)`, transform: "translateY(-50%)" }}>
                   {phase === "racing" && <Dust />}
-                  <motion.div animate={isWinner ? { y: [0, -10, 0], rotate: [0, -8, 8, 0] } : {}} transition={{ repeat: isWinner ? Infinity : 0, duration: 0.6 }}>
-                    <TurtleSprite t={t} moving={phase === "racing"} size={52} />
+                  <motion.div animate={isWinner ? { y: [0, -10, 0], rotate: [0, -8, 8, 0] } : phase === "racing" ? { y: [0, -2, 0] } : {}} transition={{ repeat: Infinity, duration: isWinner ? 0.6 : 0.3 }}>
+                    <svg viewBox="-60 -40 135 80" className="w-[70px] h-[42px]"><TurtleArt shell={t.shell} dark={t.dark} num={i + 1} running={phase === "racing"} /></svg>
                   </motion.div>
-                  {isWinner && <div className="absolute -top-4 left-1/2 -translate-x-1/2 text-lg">👑</div>}
+                  {isWinner && <svg viewBox="0 0 40 26" className="absolute -top-4 left-1/2 -translate-x-1/2 w-7"><path d="M2 24V6l10 8 8-12 8 12 10-8v18z" fill="#ffce6b" stroke="#a8650f" strokeWidth="2" /></svg>}
                 </div>
               </div>
             );
@@ -164,108 +198,41 @@ export function TurtleRaceGame({ balance, onBalanceChange, onBack }: TurtleRaceG
         <AnimatePresence>
           {phase === "countdown" && (
             <motion.div key={count} className="absolute inset-0 flex items-center justify-center pointer-events-none" initial={{ scale: 2, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.5, opacity: 0 }}>
-              <span className="text-7xl font-black text-white" style={{ textShadow: "0 6px 0 #1b3a10" }}>{count}</span>
+              <span className="w-24 h-24 rounded-full gold-btn flex items-center justify-center font-display text-6xl font-black">{count}</span>
             </motion.div>
           )}
           {phase === "racing" && leader && (
-            <motion.div className="absolute top-2 right-3 px-2 py-0.5 rounded-full bg-black/50 text-white text-xs font-bold" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+            <motion.div className="absolute top-2 right-9 px-2.5 py-0.5 rounded-full bg-black/55 text-white text-xs font-bold" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
               Лидирует: {TURTLES.find((t) => t.id === leader)!.name}
             </motion.div>
           )}
-          {phase === "done" && result && (
-            <motion.div className="absolute inset-0 flex items-center justify-center bg-black/40" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-              <motion.div initial={{ scale: 0.6, y: 20 }} animate={{ scale: 1, y: 0 }} className={`px-6 py-4 rounded-2xl text-center ${result.isWin ? "bg-gradient-to-b from-[#ffcf6b] to-[#ff9f1c] text-black" : "bg-[#2a1520]/95 text-white"}`}>
-                <div className="text-sm font-bold opacity-80">Победила «{TURTLES.find((t) => t.id === result.winner)!.name}»</div>
-                <div className="text-3xl font-black mt-1">{result.isWin ? `+${formatStars(result.payout)} ★` : "Не повезло"}</div>
-                {result.isWin && (
-                  <button className="mt-2 inline-flex items-center gap-1 text-xs font-bold underline" onClick={() => shareGameResult("Моя черепаха пришла первой!")}>
-                    <Share2 className="w-3 h-3" /> Поделиться
-                  </button>
-                )}
+          {phase === "done" && result && !result.isWin && (
+            <motion.div className="absolute inset-x-0 bottom-3 flex justify-center pointer-events-none" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+              <motion.div initial={{ scale: 0.6, y: 20 }} animate={{ scale: 1, y: 0 }} className="px-5 py-2.5 rounded-2xl text-center bg-[#1c1236]/90 text-white">
+                <div className="text-sm font-bold text-white/70">Победила «{TURTLES.find((t) => t.id === result.winner)!.name}»</div>
+                <div className="font-display text-2xl font-black mt-1">Не повезло</div>
               </motion.div>
             </motion.div>
           )}
+          {phase === "done" && result?.isWin && (
+            <motion.button className="absolute bottom-2 right-2 z-50 inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-black/55 text-white text-xs font-bold" initial={{ opacity: 0 }} animate={{ opacity: 1 }} onClick={() => shareGameResult("Моя черепаха пришла первой в GRAND STAKE!")}>
+              <Share2 className="w-3.5 h-3.5" /> Поделиться
+            </motion.button>
+          )}
         </AnimatePresence>
       </div>
-
-      {/* Controls */}
-      <div className="flex-shrink-0 mt-2 rounded-t-3xl bg-[#13261a] border-t border-white/10 px-4 pt-3 pb-5 space-y-2.5">
-        <div className="text-white/70 text-sm">Выберите черепаху · выигрыш ×{MULTIPLIER}</div>
-        <div className="grid grid-cols-3 gap-2">
-          {TURTLES.map((t) => (
-            <button
-              key={t.id}
-              disabled={busy}
-              onClick={() => { sfx.click(); hapticFeedback("light"); setSelected(t.id); }}
-              className={`rounded-xl py-1.5 flex flex-col items-center border-2 transition ${selected === t.id ? "bg-white/15" : "bg-black/30 border-transparent"}`}
-              style={{ borderColor: selected === t.id ? t.shell : "transparent" }}
-              data-testid={`button-turtle-${t.id}`}
-            >
-              <TurtleSprite t={t} moving={false} size={40} />
-              <span className="text-xs font-bold text-white">{t.name}</span>
-            </button>
-          ))}
-        </div>
-
-        <div className="flex items-center gap-2">
-          <button disabled={busy} onClick={() => { sfx.click(); setBet((v) => Math.max(gameConfig.minBet, Math.round(v / 2))); }} className="w-10 h-10 rounded-xl bg-white/10 text-white flex items-center justify-center"><Minus className="w-4 h-4" /></button>
-          <div className="flex-1 h-10 rounded-xl bg-black/40 flex items-center justify-center gap-1">
-            <input type="number" inputMode="decimal" value={bet} disabled={busy} onChange={(e) => setBet(Math.max(0, parseFloat(e.target.value) || 0))} className="w-24 bg-transparent text-center text-white text-lg font-bold outline-none" />
-            <span className="text-[#ffcf6b]">★</span>
-          </div>
-          <button disabled={busy} onClick={() => { sfx.click(); setBet((v) => Math.min(gameConfig.maxBet, v * 2)); }} className="w-10 h-10 rounded-xl bg-white/10 text-white flex items-center justify-center"><Plus className="w-4 h-4" /></button>
-        </div>
-        <div className="flex gap-1.5">
-          {CHIPS.map((c) => (
-            <button key={c} disabled={busy} onClick={() => { sfx.chips(); setBet(c); }} className={`flex-1 h-8 rounded-lg text-sm font-bold ${bet === c ? "bg-emerald-500 text-white" : "bg-white/10 text-white/80"}`}>{c}</button>
-          ))}
-        </div>
-
-        <motion.button
-          whileTap={{ scale: 0.97 }}
-          disabled={busy}
-          onClick={() => void start()}
-          className="w-full py-3.5 rounded-2xl font-black text-white text-base bg-gradient-to-r from-[#34c759] to-[#1f9d45] disabled:opacity-60 shadow-lg"
-          data-testid="button-play-again"
-        >
-          {busy ? "Забег идёт…" : `Старт · ${formatStars(bet)} ★`}
-        </motion.button>
-      </div>
-    </div>
-  );
-}
-
-function TurtleSprite({ t, moving, size }: { t: (typeof TURTLES)[number]; moving: boolean; size: number }) {
-  const leg = (x: number, y: number, delay: number) => (
-    <motion.ellipse
-      cx={x} cy={y} rx="5" ry="3.5" fill={t.skin} stroke="#3f7a35" strokeWidth="1"
-      animate={moving ? { cx: [x - 2, x + 2, x - 2] } : {}}
-      transition={{ repeat: Infinity, duration: 0.3, delay }}
-    />
-  );
-  return (
-    <motion.svg width={size} height={size * 0.7} viewBox="0 0 60 42" animate={moving ? { y: [0, -1.5, 0] } : {}} transition={{ repeat: Infinity, duration: 0.3 }}>
-      {leg(16, 9, 0)}{leg(38, 9, 0.15)}{leg(16, 33, 0.15)}{leg(38, 33, 0)}
-      <path d="M8 21 L2 19 L3 23Z" fill={t.skin} />
-      <ellipse cx="51" cy="21" rx="8" ry="6.5" fill={t.skin} stroke="#3f7a35" strokeWidth="1" />
-      <circle cx="54" cy="18.5" r="1.8" fill="#111" />
-      <circle cx="54.6" cy="17.9" r="0.6" fill="#fff" />
-      <ellipse cx="27" cy="21" rx="20" ry="15" fill={t.dark} />
-      <ellipse cx="27" cy="20" rx="18" ry="13" fill={t.shell} />
-      <path d="M27 9 L34 15 L31 25 L23 25 L20 15Z" fill={t.dark} opacity=".45" />
-      <path d="M12 17 L20 15 M34 15 L42 17 M23 25 L17 30 M31 25 L37 30" stroke={t.dark} strokeWidth="1.5" opacity=".5" />
-      <ellipse cx="21" cy="13" rx="5" ry="2.5" fill="#fff" opacity=".35" />
-    </motion.svg>
+      <WinFx win={win} />
+    </GameShell>
   );
 }
 
 function Dust() {
   return (
-    <div className="absolute -left-3 top-1/2 pointer-events-none">
+    <div className="absolute left-0 top-1/2 pointer-events-none">
       {[0, 1, 2].map((i) => (
         <motion.span
           key={i}
-          className="absolute w-3 h-3 rounded-full bg-[#e8d3a8]"
+          className="absolute w-3 h-3 rounded-full bg-[#f1dcb0]"
           initial={{ x: 0, y: 0, opacity: 0.8, scale: 0.5 }}
           animate={{ x: -18 - i * 6, y: (i - 1) * 6, opacity: 0, scale: 1.4 }}
           transition={{ repeat: Infinity, duration: 0.6, delay: i * 0.2 }}

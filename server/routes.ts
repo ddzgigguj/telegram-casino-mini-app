@@ -56,7 +56,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     const origin = configured || `${req.protocol}://${req.get("host")}`;
     res.json({
       url: origin,
-      name: process.env.APP_NAME || "Casino Mini App",
+      name: process.env.APP_NAME || "GRAND STAKE",
       iconUrl: `${origin}/favicon.png`,
     });
   });

@@ -564,7 +564,7 @@ export function WalletPage({ balance, onBack, onBalanceChange }: WalletPageProps
                 )}
 
                 {/* TON Address */}
-                {tonAddress && <div className="p-4 bg-gradient-to-r from-blue-500/10 to-cyan-500/10 rounded-lg border border-blue-500/20">
+                {tonAddress && <div className="p-4 bg-gradient-to-r from-blue-500/10 to-amber-500/10 rounded-lg border border-blue-500/20">
                   <p className="text-xs text-muted-foreground mb-2 flex items-center gap-2">
                     <span className="text-lg">💎</span> TON Network:
                   </p>

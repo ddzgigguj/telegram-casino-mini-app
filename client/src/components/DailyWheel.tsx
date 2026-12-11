@@ -23,7 +23,8 @@ interface WheelStatus {
 }
 
 // One shared list of segments for the server draw and the wheel drawing (segment 0 = top)
-const WHEEL_SEGMENTS = DAILY_WHEEL_SEGMENTS.map((segment) => ({ ...segment, isJackpot: false }));
+const BRAND_COLORS: Record<string, string> = { "#f5b82e": "#f6b53f", "#4f5bd5": "#8a68ff", "#2a3a6b": "#3a2470", "#1b2340": "#1c1236" };
+const WHEEL_SEGMENTS = DAILY_WHEEL_SEGMENTS.map((segment) => ({ ...segment, color: BRAND_COLORS[segment.color] ?? segment.color, isJackpot: false }));
 
 export function DailyWheel({ odejs, isOpen, onClose, onBalanceUpdate }: DailyWheelProps) {
   const { language } = useLanguage();
@@ -151,7 +152,7 @@ export function DailyWheel({ odejs, isOpen, onClose, onBalanceUpdate }: DailyWhe
           initial={{ scale: 0.8, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
           exit={{ scale: 0.8, opacity: 0 }}
-          className="bg-gradient-to-b from-gray-900 via-gray-800 to-gray-900 border-2 border-amber-500/50 rounded-3xl p-5 max-w-sm w-full shadow-2xl shadow-amber-500/20"
+          className="relative overflow-hidden bg-gradient-to-b from-[#2a1c4c] to-[#140b2a] ring-1 ring-[#ffce6b]/40 rounded-[28px] p-5 max-w-sm w-full shadow-2xl shadow-black/60"
           onClick={(e) => e.stopPropagation()}
         >
           {/* Header */}
@@ -161,7 +162,7 @@ export function DailyWheel({ odejs, isOpen, onClose, onBalanceUpdate }: DailyWhe
                 <Gift className="w-4 h-4 text-white" />
               </div>
               <div>
-                <h2 className="text-lg font-black text-white">
+                <h2 className="font-display text-lg font-extrabold text-white">
                   {language === "ru" ? "КОЛЕСО ФОРТУНЫ" : "WHEEL OF FORTUNE"}
                 </h2>
                 <p className="text-xs text-amber-400 font-medium">
@@ -183,8 +184,8 @@ export function DailyWheel({ odejs, isOpen, onClose, onBalanceUpdate }: DailyWhe
           {/* Spin Button - MOVED HIGHER */}
           <div className="mb-4">
             {countdown ? (
-              <div className="text-center py-2 bg-gray-800/50 rounded-xl border border-gray-700">
-                <p className="text-xs text-gray-400 mb-1">
+              <div className="text-center py-2 bg-black/30 rounded-xl">
+                <p className="text-xs text-white/60 mb-1">
                   {language === "ru" ? "Следующий спин:" : "Next spin in:"}
                 </p>
                 <div className="text-2xl font-mono font-bold text-amber-400" data-testid="text-wheel-countdown">
@@ -193,7 +194,7 @@ export function DailyWheel({ odejs, isOpen, onClose, onBalanceUpdate }: DailyWhe
               </div>
             ) : (
               <Button
-                className="w-full h-14 text-xl font-black bg-gradient-to-r from-amber-500 via-orange-500 to-red-500 hover:from-amber-400 hover:via-orange-400 hover:to-red-400 text-white shadow-lg shadow-orange-500/30 border-0"
+                className="gs-cta !h-14 text-lg"
                 onClick={handleSpin}
                 disabled={!wheelStatus?.canSpin || isSpinning || spinMutation.isPending}
                 data-testid="button-spin-wheel"
@@ -220,16 +221,21 @@ export function DailyWheel({ odejs, isOpen, onClose, onBalanceUpdate }: DailyWhe
               <div className="w-0 h-0 border-l-[14px] border-r-[14px] border-t-[24px] border-l-transparent border-r-transparent border-t-amber-400 drop-shadow-lg" />
             </div>
 
+            {/* Bulbs */}
+            <div className="absolute -inset-3 rounded-full" style={{ background: "radial-gradient(circle, transparent 62%, #3a2470 63%, #24164a 70%, transparent 71%)" }} />
+            {Array.from({ length: 16 }, (_, i) => (
+              <span key={i} className="absolute w-2 h-2 rounded-full bg-[#ffe39a] z-10" style={{ left: `calc(50% + ${Math.cos((i / 16) * Math.PI * 2) * 52.5}% - 4px)`, top: `calc(50% + ${Math.sin((i / 16) * Math.PI * 2) * 52.5}% - 4px)`, boxShadow: "0 0 8px #ffce6b", animation: `gs-twinkle ${isSpinning ? 0.3 : 1.4}s ${i % 2 ? -0.15 : 0}s infinite` }} />
+            ))}
             {/* Glow effect */}
             <div className="absolute inset-0 rounded-full bg-gradient-to-br from-amber-500/20 to-orange-500/20 blur-xl" />
 
             <motion.div
               ref={wheelRef}
-              className="w-full h-full rounded-full overflow-hidden shadow-2xl border-4 border-amber-500/50"
+              className="w-full h-full rounded-full overflow-hidden shadow-2xl"
               style={{ rotate: rotation }}
               animate={{ rotate: rotation }}
               transition={{ 
-                duration: isSpinning ? 2.5 : 0, 
+                duration: isSpinning ? 3.8 : 0, 
                 ease: [0.2, 0.8, 0.2, 1] 
               }}
             >
@@ -253,8 +259,8 @@ export function DailyWheel({ odejs, isOpen, onClose, onBalanceUpdate }: DailyWhe
                       <path
                         d={`M 50 50 L ${x1} ${y1} A 50 50 0 ${largeArc} 1 ${x2} ${y2} Z`}
                         fill={segment.color}
-                        stroke="#1f2937"
-                        strokeWidth="0.5"
+                        stroke="#ffce6b"
+                        strokeWidth="0.6"
                       />
                       <text
                         x={textX}
@@ -275,7 +281,8 @@ export function DailyWheel({ odejs, isOpen, onClose, onBalanceUpdate }: DailyWhe
                   );
                 })}
                 {/* Center hub */}
-                <circle cx="50" cy="50" r="10" fill="#1f2937" stroke="#fbbf24" strokeWidth="2" />
+                <circle cx="50" cy="50" r="49" fill="none" stroke="#f6b53f" strokeWidth="2.5" />
+                <circle cx="50" cy="50" r="10" fill="#1c1236" stroke="#fbbf24" strokeWidth="2" />
                 <circle cx="50" cy="50" r="6" fill="url(#hubGradient)" />
                 <defs>
                   <radialGradient id="hubGradient">
@@ -289,12 +296,12 @@ export function DailyWheel({ odejs, isOpen, onClose, onBalanceUpdate }: DailyWhe
 
           {/* Max prize highlight */}
           <div className="text-center">
-            <div className="inline-flex items-center gap-2 px-3 py-1.5 bg-purple-600/20 border border-purple-500/30 rounded-full">
-              <span className="w-2 h-2 bg-purple-500 rounded-full animate-pulse" />
-              <span className="text-xs font-bold text-purple-400">
+            <div className="inline-flex items-center gap-2 px-3 py-1.5 bg-[#8a68ff]/20 ring-1 ring-[#8a68ff]/40 rounded-full">
+              <span className="w-2 h-2 bg-[#ffce6b] rounded-full animate-pulse" />
+              <span className="text-xs font-bold text-[#c9b8ff]">
                 {language === "ru" ? "МАКС 600 ★" : "MAX 600 ★"}
               </span>
-              <span className="w-2 h-2 bg-purple-500 rounded-full animate-pulse" />
+              <span className="w-2 h-2 bg-[#ffce6b] rounded-full animate-pulse" />
             </div>
           </div>
         </motion.div>

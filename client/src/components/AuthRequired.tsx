@@ -54,7 +54,7 @@ export function AuthRequired() {
           whileHover={{ scale: 1.02 }}
           whileTap={{ scale: 0.98 }}
           onClick={handleOpenBot}
-          className="w-full py-4 px-6 bg-gradient-to-r from-blue-500 to-cyan-500 hover:from-blue-400 hover:to-cyan-400 text-white font-bold rounded-xl shadow-lg shadow-blue-500/30 flex items-center justify-center gap-3"
+          className="w-full py-4 px-6 bg-gradient-to-r from-blue-500 to-amber-500 hover:from-blue-400 hover:to-amber-400 text-white font-bold rounded-xl shadow-lg shadow-blue-500/30 flex items-center justify-center gap-3"
           data-testid="button-open-telegram"
         >
           <Smartphone className="w-5 h-5" />

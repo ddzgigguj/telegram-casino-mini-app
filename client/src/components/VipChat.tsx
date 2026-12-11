@@ -31,9 +31,9 @@ const tierConfig = {
   },
   diamond: {
     label: { ru: "Diamond", en: "Diamond" },
-    color: "text-cyan-400",
-    bgColor: "bg-cyan-500/20",
-    borderColor: "border-cyan-500/30",
+    color: "text-amber-400",
+    bgColor: "bg-amber-500/20",
+    borderColor: "border-amber-500/30",
     icon: Diamond,
     minDeposit: 100,
   },
@@ -183,7 +183,7 @@ export function VipChat({ isVip, vipTier, odejs, isAdmin = false }: VipChatProps
                   <Star className="w-3 h-3" />
                   Gold: ${tierConfig.gold.minDeposit}+
                 </p>
-                <p className="text-cyan-400 flex items-center gap-1 justify-center">
+                <p className="text-amber-400 flex items-center gap-1 justify-center">
                   <Diamond className="w-3 h-3" />
                   Diamond: ${tierConfig.diamond.minDeposit}+
                 </p>

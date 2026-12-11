@@ -1,3 +1,4 @@
+import { CoinBurst } from "@/components/gs/WinFx";
 import { sfx } from "@/lib/sfx";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
@@ -111,10 +112,15 @@ export function UpgradePage({ onOpenWallet }: { onOpenWallet: () => void }) {
     <div className="px-3 pt-3 pb-28 space-y-3" data-testid="page-upgrade">
       {/* Ring */}
       <div className="panel relative overflow-hidden px-3 pt-4 pb-3">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_40%,hsl(250_70%_40%/0.35),transparent_60%)] pointer-events-none" />
+        <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_40%,hsl(262_70%_45%/0.45),transparent_62%)] pointer-events-none" />
+        {spinning && <div className="gs-rays" style={{ opacity: 0.18 }} />}
         <div className="relative mx-auto" style={{ width: 260, height: 260 }}>
           <svg viewBox="0 0 260 260" className="absolute inset-0">
-            <circle cx="130" cy="130" r={RING} fill="none" stroke="hsl(226 34% 20%)" strokeWidth="14" />
+            <circle cx="130" cy="130" r={RING + 14} fill="none" stroke="rgba(255,255,255,.06)" strokeWidth="2" />
+            {Array.from({ length: 60 }, (_, i) => (
+              <line key={i} x1="130" y1={130 - RING - 11} x2="130" y2={130 - RING - (i % 5 ? 8 : 4)} stroke={i % 5 ? "rgba(255,255,255,.18)" : "rgba(255,206,107,.6)"} strokeWidth={i % 5 ? 1 : 2} transform={`rotate(${i * 6} 130 130)`} />
+            ))}
+            <circle cx="130" cy="130" r={RING} fill="none" stroke="#2a1c4c" strokeWidth="14" />
             <motion.circle
               cx="130" cy="130" r={RING} fill="none" stroke="url(#upgrade-arc)" strokeWidth="14" strokeLinecap="round"
               transform="rotate(-90 130 130)"
@@ -132,16 +138,16 @@ export function UpgradePage({ onOpenWallet }: { onOpenWallet: () => void }) {
           {/* Pointer */}
           <motion.div className="absolute inset-0" style={{ transform: pointerTransform }}>
             <div className="absolute left-1/2 -translate-x-1/2" style={{ top: 4 }}>
-              <div className="w-0 h-0 border-l-[9px] border-r-[9px] border-t-[16px] border-l-transparent border-r-transparent border-t-white drop-shadow-[0_0_6px_rgba(255,255,255,0.7)]" />
+              <div className="w-0 h-0 border-l-[9px] border-r-[9px] border-t-[16px] border-l-transparent border-r-transparent border-t-[#ffce6b] drop-shadow-[0_0_8px_rgba(255,206,107,0.9)]" />
             </div>
           </motion.div>
           {/* Center */}
-          <div className="absolute inset-[38px] rounded-full bg-[radial-gradient(circle,hsl(250_60%_28%),hsl(228_45%_10%))] border border-white/5 flex flex-col items-center justify-center text-center">
+          <div className="absolute inset-[38px] rounded-full bg-[radial-gradient(circle,#3a2470,#140b2a)] border border-white/10 shadow-[inset_0_0_30px_rgba(0,0,0,.6)] flex flex-col items-center justify-center text-center">
             {target ? (
               <>
-                <GiftImage src={target.imageUrl} alt={target.name} className="w-24 h-24" />
+                <motion.div animate={spinning ? { scale: [1, 1.06, 1] } : { scale: 1 }} transition={{ repeat: spinning ? Infinity : 0, duration: 0.6 }}><GiftImage src={target.imageUrl} alt={target.name} className="w-24 h-24" /></motion.div>
                 <div className="text-[11px] text-muted-foreground mt-1">Шанс улучшения</div>
-                <div className="text-2xl font-black gold-text tabular-nums">{(chance * 100).toFixed(2)}%</div>
+                <div className="font-display text-2xl font-black gold-grad tabular-nums">{(chance * 100).toFixed(2)}%</div>
               </>
             ) : (
               <div className="px-6 text-sm text-muted-foreground">Выберите ставку: предметы или звёзды</div>
@@ -188,7 +194,7 @@ export function UpgradePage({ onOpenWallet }: { onOpenWallet: () => void }) {
         <button
           onClick={start}
           disabled={!canUpgrade}
-          className="relative w-full mt-3 h-12 rounded-xl gold-btn font-black text-base flex items-center justify-center gap-2"
+          className="relative gs-cta mt-3"
           data-testid="button-upgrade"
         >
           <Sparkles className="w-5 h-5" />
@@ -279,7 +285,7 @@ export function UpgradePage({ onOpenWallet }: { onOpenWallet: () => void }) {
                   className={`relative rounded-xl p-2 flex flex-col items-center border transition ${on ? "border-primary bg-primary/10" : "border-border bg-card/60"}`}
                 >
                   {stakeValue > 0 && (
-                    <span className="absolute top-1 left-1 text-[10px] font-bold px-1 rounded bg-indigo-500/30 text-indigo-200">
+                    <span className="absolute top-1 left-1 text-[10px] font-bold px-1 rounded bg-[#ffce6b]/20 text-[#ffdb85]">
                       ×{(c.value / stakeValue).toFixed(1)}
                     </span>
                   )}
@@ -296,12 +302,14 @@ export function UpgradePage({ onOpenWallet }: { onOpenWallet: () => void }) {
       <AnimatePresence>
         {result && (
           <motion.div className="fixed inset-0 z-[60] bg-black/70 backdrop-blur-sm flex items-center justify-center p-6" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-            <motion.div className="panel w-full max-w-sm p-5 text-center relative" initial={{ scale: 0.85 }} animate={{ scale: 1 }}>
+            {result.win && <div className="gs-rays" style={{ opacity: 0.4 }} />}
+            {result.win && <CoinBurst count={70} />}
+            <motion.div className="panel w-full max-w-sm p-5 text-center relative" initial={{ scale: 0.6, y: 30 }} animate={{ scale: 1, y: 0 }} transition={{ type: "spring", stiffness: 300, damping: 18 }}>
               <button className="absolute top-3 right-3 text-muted-foreground" onClick={() => setResult(null)}><X className="w-5 h-5" /></button>
               {result.win ? (
                 <>
                   <div className="text-sm gold-text font-bold">×{(result.target.value / result.stakeValue).toFixed(2)}</div>
-                  <div className="text-2xl font-black mb-2">Улучшено!</div>
+                  <div className="font-display text-2xl font-black mb-2 gold-grad">Улучшено!</div>
                   <GiftImage src={result.target.imageUrl} alt={result.target.name} className="w-32 h-32 mx-auto" />
                   <div className="font-semibold mt-2">{result.target.name}</div>
                   <Stars value={result.target.value} className="text-base" />
@@ -318,8 +326,7 @@ export function UpgradePage({ onOpenWallet }: { onOpenWallet: () => void }) {
                 </>
               ) : (
                 <>
-                  <div className="text-4xl mb-2">😔</div>
-                  <div className="text-2xl font-black">Не повезло</div>
+                  <div className="font-display text-2xl font-black text-[#ff4f81]">Не повезло</div>
                   <p className="text-sm text-muted-foreground mt-1">Шанс был {(result.chance * 100).toFixed(2)}%. Попробуйте ещё раз.</p>
                   <button className="w-full h-11 rounded-xl gold-btn font-bold mt-4" onClick={() => setResult(null)}>Продолжить</button>
                 </>

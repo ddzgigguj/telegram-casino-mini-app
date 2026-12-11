@@ -96,8 +96,8 @@ export function ProfilePage({ balance, onBack, onOpenAdmin, onOpenWallet }: Prof
       const botUsername = "gomoneygod_bot";
       const refLink = `https://t.me/${botUsername}?start=ref_${referralStats.referralCode}`;
       const message = language === "ru" 
-        ? `🎰 Присоединяйся в Star Gifts!\n\n💰 Получи 250 ★ бонус по моей ссылке:\n${refLink}`
-        : `🎰 Join Star Gifts!\n\n💰 Get 250 ★ bonus using my link:\n${refLink}`;
+        ? `🎰 Присоединяйся в GRAND STAKE!\n\n💰 Получи 250 ★ бонус по моей ссылке:\n${refLink}`
+        : `🎰 Join GRAND STAKE!\n\n💰 Get 250 ★ bonus using my link:\n${refLink}`;
       shareGameResult(message);
     }
   };
@@ -183,7 +183,7 @@ export function ProfilePage({ balance, onBack, onOpenAdmin, onOpenWallet }: Prof
                   <p className="text-amber-400 flex items-center gap-1">
                     <Star className="w-3 h-3" /> Gold: $30+
                   </p>
-                  <p className="text-cyan-400 flex items-center gap-1">
+                  <p className="text-amber-400 flex items-center gap-1">
                     <Diamond className="w-3 h-3" /> Diamond: $100+
                   </p>
                   <p className="text-purple-400 flex items-center gap-1">

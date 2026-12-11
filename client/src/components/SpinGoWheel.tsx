@@ -318,7 +318,7 @@ export function SpinGoWheel({
                               ? "bg-gradient-to-r from-rose-500 to-pink-600 text-white"
                               : finalMultiplier >= 10
                                 ? "bg-gradient-to-r from-purple-500 to-violet-600 text-white"
-                                : "bg-gradient-to-r from-blue-500 to-cyan-500 text-white"
+                                : "bg-gradient-to-r from-blue-500 to-amber-500 text-white"
                         } shadow-lg`}
                       >
                         {finalMultiplier >= 25 && <Star className="w-7 h-7 fill-current" />}

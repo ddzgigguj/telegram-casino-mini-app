@@ -1,6 +1,5 @@
 import { useEffect } from "react";
 import { Volume2, VolumeX } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { useAudio, type GameType } from "./AudioProvider";
 
 interface AudioControlsProps {
@@ -32,18 +31,17 @@ export function AudioControls({ gameType = "lobby" }: AudioControlsProps) {
   };
 
   return (
-    <Button
-      size="icon"
-      variant="ghost"
+    <button
       onClick={handleToggle}
-      className="h-8 w-8"
+      aria-label="Звук"
+      className="h-9 w-9 rounded-full flex items-center justify-center text-white/75 active:scale-90 transition-transform"
       data-testid="button-toggle-audio"
     >
       {isEnabled ? (
-        <Volume2 className="h-4 w-4 text-green-500" />
+        <Volume2 className="h-[18px] w-[18px]" />
       ) : (
-        <VolumeX className="h-4 w-4 text-muted-foreground" />
+        <VolumeX className="h-[18px] w-[18px] opacity-50" />
       )}
-    </Button>
+    </button>
   );
 }
