@@ -8,7 +8,7 @@ let master: GainNode | null = null;
 let enabled = true;
 let volume = 0.6;
 
-function audio(): { ctx: AudioContext; out: GainNode } | null {
+export function audio(): { ctx: AudioContext; out: GainNode } | null {
   if (!enabled || typeof window === "undefined") return null;
   try {
     if (!ctx) {

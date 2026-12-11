@@ -1,6 +1,6 @@
 import { formatStars } from "@/lib/stars";
 import { USER_QUERY_KEY } from "@/lib/auth";
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTelegram } from "@/components/TelegramProvider";
 import { apiRequest } from "@/lib/queryClient";
@@ -10,6 +10,7 @@ import { Minus, Plus, Zap, RotateCcw, Menu, Info, Home, Volume2, Music, X } from
 import { motion, AnimatePresence } from "framer-motion";
 
 import { SlotSymbol } from "@/components/gs/SlotSymbols";
+import { slotSfx } from "@/lib/slotSfx";
 import { GameHeader } from "@/components/GameHeader";
 
 interface TheLuxeGameProps {
@@ -36,6 +37,9 @@ const SYMBOLS = [
 ];
 
 type BonusMode = "none" | "black_and_gold" | "golden_hits" | "velvet_nights";
+
+interface ReelCellData { symbolIndex: number; hasFrame: boolean; frameType: string | null; frameValue: number; jackpotIndex: number }
+interface ReelAnim { id: number; prev: ReelCellData[][]; final: ReelCellData[][]; durations: number[]; tense: boolean[] }
 
 interface BonusState {
   mode: BonusMode;
@@ -143,12 +147,16 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
   const { hapticFeedback, user } = useTelegram();
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const { setCurrentGame, playSound } = useAudio();
+  const { setCurrentGame } = useAudio();
   
   const [grid, setGrid] = useState<GridCell[][]>(generateRandomGrid);
   const [displayGrid, setDisplayGrid] = useState<GridCell[][]>(generateRandomGrid);
   const [isSpinning, setIsSpinning] = useState(false);
   const [reelSpinning, setReelSpinning] = useState<boolean[]>([false, false, false, false, false]);
+  const [reelAnim, setReelAnim] = useState<ReelAnim | null>(null);
+  const [anticipating, setAnticipating] = useState(-1);
+  const [winBurst, setWinBurst] = useState(0);
+  const [shownWin, setShownWin] = useState(0);
   const [winningCells, setWinningCells] = useState<Set<string>>(new Set());
   const [winAmount, setWinAmount] = useState(0);
   const [totalWin, setTotalWin] = useState(0);
@@ -180,6 +188,7 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
   const betIndexRef = useRef(betIndex);
   const spinTimeouts = useRef<NodeJS.Timeout[]>([]);
   const animationInterval = useRef<NodeJS.Timeout | null>(null);
+  const displayGridRef = useRef<GridCell[][]>(displayGrid);
   const bonusTotalWinRef = useRef(0);
   const isPageVisibleRef = useRef(true);
   const waitingForResumeRef = useRef(false);
@@ -252,6 +261,7 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
     return () => {
       spinTimeouts.current.forEach(clearTimeout);
       if (animationInterval.current) clearInterval(animationInterval.current);
+      slotSfx.stopLoop();
       autoPlayRef.current = false;
     };
   }, [setCurrentGame]);
@@ -289,76 +299,86 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
     }
   }, [showBonusIntro]);
 
+  useEffect(() => { displayGridRef.current = displayGrid; }, [displayGrid]);
+
+  // Counts the win up like a coin meter
+  const rollRaf = useRef(0);
+  const rollWin = useCallback((amount: number, ms: number) => {
+    cancelAnimationFrame(rollRaf.current);
+    const t0 = performance.now();
+    slotSfx.coinRoll(ms / 1000);
+    const tick = (now: number) => {
+      const k = Math.min(1, (now - t0) / ms);
+      setShownWin(Math.round(amount * (1 - (1 - k) ** 3) * 100) / 100);
+      if (k < 1) rollRaf.current = requestAnimationFrame(tick);
+    };
+    rollRaf.current = requestAnimationFrame(tick);
+  }, []);
+
   const animateReels = useCallback((finalGrid: GridCell[][], onComplete: () => void) => {
-    // Track which columns have stopped spinning
-    const stoppedColumns = new Set<number>();
-    
-    setReelSpinning([true, true, true, true, true]);
-    // Start with the final grid values for display (they will be obscured by animation)
-    setDisplayGrid(finalGrid);
-    
-    const spinSpeed = superTurbo ? 30 : turboMode ? 50 : 70;
-    animationInterval.current = setInterval(() => {
-      setDisplayGrid(prev => {
-        const newGrid = prev.map(row => [...row]);
-        // Only randomize columns that are still spinning
-        for (let col = 0; col < REEL_COUNT; col++) {
-          if (!stoppedColumns.has(col)) {
-            for (let row = 0; row < ROWS; row++) {
-              newGrid[row][col] = {
-                symbolIndex: Math.floor(Math.random() * 10),
-                hasFrame: Math.random() < 0.3,
-                frameType: Math.random() < 0.5 ? "multiplier" : null,
-                frameValue: Math.random() < 0.5 ? Math.floor(Math.random() * 10) + 2 : 0,
-                jackpotIndex: -1,
-              };
-            }
-          }
-        }
-        return newGrid;
-      });
-    }, spinSpeed);
-
-    const baseDelay = superTurbo ? 150 : turboMode ? 300 : 500;
-    const reelDelay = superTurbo ? 50 : turboMode ? 100 : 150;
-
-    for (let i = 0; i < REEL_COUNT; i++) {
-      const delay = baseDelay + i * reelDelay;
-      spinTimeouts.current[i] = setTimeout(() => {
-        // Mark this column as stopped
-        stoppedColumns.add(i);
-        
-        setReelSpinning(prev => {
-          const newState = [...prev];
-          newState[i] = false;
-          return newState;
-        });
-        
-        // Set final values for this column
-        setDisplayGrid(prev => {
-          const newGrid = prev.map(row => [...row]);
-          for (let row = 0; row < ROWS; row++) {
-            newGrid[row][i] = finalGrid[row][i];
-          }
-          return newGrid;
-        });
-        
-        hapticFeedback("light");
-        playSound("luxeReelStop");
-        
-        if (i === REEL_COUNT - 1) {
-          if (animationInterval.current) {
-            clearInterval(animationInterval.current);
-          }
-          setTimeout(onComplete, 50);
-        }
-      }, delay);
+    const base = superTurbo ? 380 : turboMode ? 650 : 1000;
+    const step = superTurbo ? 90 : turboMode ? 160 : 260;
+    const scatterIdx = SYMBOLS.findIndex((x) => x.isScatter);
+    // Anticipation: once two bonus stars are visible, the remaining reels spin longer
+    const durations: number[] = [];
+    const tense: boolean[] = [];
+    let seen = 0;
+    let extra = 0;
+    for (let col = 0; col < REEL_COUNT; col++) {
+      const anticipate = seen >= 2 && !superTurbo;
+      if (anticipate) extra += 1100;
+      durations.push(base + col * step + extra);
+      tense.push(anticipate);
+      for (let row = 0; row < ROWS; row++) if (finalGrid[row][col].symbolIndex === scatterIdx) seen++;
     }
-  }, [hapticFeedback, turboMode, superTurbo, playSound]);
+
+    setReelAnim((prev) => ({ id: (prev?.id ?? 0) + 1, prev: displayGridRef.current, final: finalGrid, durations, tense }));
+    spinTimeouts.current.forEach(clearTimeout);
+    spinTimeouts.current = [];
+    setReelSpinning([true, true, true, true, true]);
+    setAnticipating(-1);
+    slotSfx.startLoop(REEL_COUNT);
+
+    let scatters = 0;
+    for (let i = 0; i < REEL_COUNT; i++) {
+      if (tense[i]) {
+        const startAt = (i === 0 ? 0 : durations[i - 1]) + 40;
+        spinTimeouts.current.push(setTimeout(() => {
+          setAnticipating(i);
+          slotSfx.tension((durations[i] - startAt) / 1000);
+        }, startAt));
+      }
+      spinTimeouts.current.push(setTimeout(() => {
+        setReelSpinning((prev) => {
+          const next = [...prev];
+          next[i] = false;
+          return next;
+        });
+        setDisplayGrid((prev) => {
+          const next = prev.map((row) => [...row]);
+          for (let row = 0; row < ROWS; row++) next[row][i] = finalGrid[row][i];
+          displayGridRef.current = next;
+          return next;
+        });
+        hapticFeedback("light");
+        slotSfx.reelStop(i);
+        slotSfx.setLoopReels(REEL_COUNT - 1 - i);
+        for (let row = 0; row < ROWS; row++) {
+          if (finalGrid[row][i].symbolIndex === scatterIdx) slotSfx.scatter(scatters++);
+        }
+        if (i === REEL_COUNT - 1) {
+          slotSfx.stopLoop();
+          setAnticipating(-1);
+          setTimeout(onComplete, 120);
+        }
+      }, durations[i]));
+    }
+  }, [hapticFeedback, turboMode, superTurbo]);
 
   const spinMutation = useMutation({
     mutationFn: async (betAmount: number) => {
       setWinAmount(0);
+      setShownWin(0);
       setWinningCells(new Set());
       setShowBigWin(false);
       setIsSpinning(true);
@@ -375,7 +395,7 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
       return { ...await response.json(), betAmount, wasBonusSpin: isBonusSpin };
     },
     onSuccess: async (data) => {
-      playSound("luxeSpin");
+      slotSfx.start();
       
       const finalGrid = data.grid || generateRandomGrid();
       setGrid(finalGrid);
@@ -418,7 +438,7 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
           setShowBonusIntro(true);
           
           hapticFeedback("heavy");
-          playSound("luxeBonus");
+          slotSfx.bonus();
           
           return;
         }
@@ -467,23 +487,25 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
           
           const multiplier = payout / data.betAmount;
           // Only show MAX WIN for truly massive wins (5000x or more) or if MAXWIN jackpot was hit
+          setWinBurst((n) => n + 1);
+          rollWin(payout, multiplier >= 50 ? 2200 : multiplier >= 10 ? 1400 : 700);
           if (multiplier >= 5000) {
-            playSound("luxeJackpot");
+            slotSfx.win(3);
             setBigWinType("МАКС. ВЫИГРЫШ");
             setShowBigWin(true);
             setTimeout(() => setShowBigWin(false), 4000);
           } else if (multiplier >= 500) {
-            playSound("luxeJackpot");
+            slotSfx.win(3);
             setBigWinType("МЕГА ВЫИГРЫШ");
             setShowBigWin(true);
             setTimeout(() => setShowBigWin(false), 3000);
           } else if (multiplier >= 50) {
-            playSound("luxeBigWin");
+            slotSfx.win(3);
             setBigWinType("КРУПНЫЙ ВЫИГРЫШ");
             setShowBigWin(true);
             setTimeout(() => setShowBigWin(false), 2500);
           } else {
-            playSound("luxeWin");
+            slotSfx.win(multiplier >= 10 ? 2 : 1);
           }
         }
         
@@ -548,7 +570,7 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
       return;
     }
     hapticFeedback("medium");
-    playSound("luxeCoinDrop");
+    // the start sound plays when the reels begin
     spinMutation.mutate(betAmount);
   };
 
@@ -578,7 +600,7 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
         setShowBonusIntro(true);
         
         hapticFeedback("heavy");
-        playSound("luxeBonus");
+        slotSfx.bonus();
         
         toast({
           title: "Бонус куплен!",
@@ -647,93 +669,67 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
       </div>
 
       <main className="flex-1 flex flex-col items-center justify-center p-2 relative z-10">
-        <div 
-          className="relative w-full max-w-md aspect-[5/4] rounded-lg overflow-hidden"
+        {/* Neon sign on top of the machine */}
+        <div className="relative z-10 -mb-2 px-6 py-1.5 rounded-t-2xl text-center" style={{ background: "linear-gradient(180deg,#5a0f2e,#2a0716)", boxShadow: "inset 0 0 0 2px #e7b53c, 0 -4px 18px rgba(255,60,140,.35)" }}>
+          <div className="font-display font-black tracking-[0.18em] text-[15px] gs-neon" style={{ color: "#fff3c4" }}>GRAND STAKE</div>
+          <div className="text-[9px] font-bold tracking-[0.5em] text-[#ffd23f] -mt-0.5">★ LUXE ★</div>
+        </div>
+        {/* Cabinet: gold bevel, chasing marquee bulbs, reel window behind glass */}
+        <div
+          className="relative w-full max-w-md rounded-[22px] p-[11px]"
           style={{
-            background: 'linear-gradient(180deg, #1c1236 0%, #140b2a 100%)',
-            border: '3px solid',
-            borderImage: 'linear-gradient(180deg, #FFD700 0%, #B8860B 50%, #8B7355 100%) 1',
-            boxShadow: '0 0 30px rgba(212,175,55,0.2), inset 0 0 50px rgba(0,0,0,0.8)'
+            background: "linear-gradient(160deg,#fff1b0 0%,#e7b53c 18%,#8a5a12 45%,#f2c75a 70%,#7a4c0c 100%)",
+            boxShadow: "0 18px 40px rgba(0,0,0,.6), 0 0 40px rgba(255,190,60,.18), inset 0 2px 0 rgba(255,255,255,.6), inset 0 -3px 0 rgba(0,0,0,.35)",
           }}
         >
-          <div 
-            className="absolute inset-0 grid grid-cols-5 gap-1 p-2"
+          <MarqueeLights win={winAmount > 0 && !isSpinning} />
+          <div
+            className="relative aspect-[5/4] rounded-[13px] p-[5px] overflow-hidden"
+            style={{ background: "#07030f", boxShadow: "inset 0 0 0 2px #3b2208, inset 0 4px 14px rgba(0,0,0,.9)" }}
           >
-            {[0, 1, 2, 3, 4].map((col) => (
-              <div key={col} className="flex flex-col gap-1">
-                {[0, 1, 2, 3].map((row) => {
-                  const cell = displayGrid[row]?.[col];
-                  if (!cell) return null;
-                  
-                  const symbolData = SYMBOLS[cell.symbolIndex];
-                  const isWinning = winningCells.has(`${row}-${col}`) && !isSpinning;
-                  
-                  return (
-                    <motion.div
-                      key={`${row}-${col}`}
-                      className="relative flex-1 flex items-center justify-center rounded-sm overflow-hidden cursor-pointer"
-                      animate={isWinning ? { scale: [1, 1.08, 1] } : {}}
-                      transition={{ duration: 0.5, repeat: isWinning ? Infinity : 0 }}
-                      onClick={() => {
-                        if (!isSpinning && symbolData) {
-                          setSelectedSymbol({
-                            index: cell.symbolIndex,
-                            name: symbolData.name,
-                            payouts: symbolData.payout.map(p => p * currentBet)
-                          });
-                          hapticFeedback("light");
-                        }
-                      }}
-                      style={{
-                        background: cell.hasFrame 
-                          ? 'linear-gradient(135deg, rgba(212,175,55,0.15) 0%, rgba(139,115,85,0.1) 100%)'
-                          : 'linear-gradient(180deg, #2c1b55 0%, #1b1038 100%)',
-                        border: cell.hasFrame 
-                          ? '2px solid #D4AF37' 
-                          : '1px solid rgba(255,255,255,.06)',
-                        boxShadow: cell.hasFrame 
-                          ? '0 0 15px rgba(212,175,55,0.4), inset 0 0 10px rgba(212,175,55,0.1)' 
-                          : 'none'
-                      }}
-                    >
-                      {cell.hasFrame && cell.frameType === "multiplier" && (
-                        <div 
-                          className="absolute bottom-0 right-0 px-1 text-[9px] font-bold z-10"
-                          style={{ 
-                            color: '#D4AF37',
-                            textShadow: '0 0 5px rgba(212,175,55,0.8)'
-                          }}
-                        >
-                          {cell.frameValue}x
-                        </div>
-                      )}
-                      
-                      <div
-                        key={reelSpinning[col] ? "spin" : "land"}
-                        className={`w-full h-full flex items-center justify-center p-0.5 ${reelSpinning[col] ? "gs-reel-spin" : "gs-reel-land"}`}
-                        style={{ animationDelay: reelSpinning[col] ? `${-row * 0.03}s` : `${row * 0.03}s` }}
-                      >
-                        <SymbolIcon 
-                          symbolId={symbolData?.id || "gem"} 
-                          size={42} 
-                          hasFrame={cell.hasFrame}
-                        />
+            <div className="absolute inset-[5px] grid grid-cols-5 gap-[4px]">
+              {[0, 1, 2, 3, 4].map((col) => (
+                <ReelWindow key={col} tense={anticipating === col}>
+                  {(height) =>
+                    reelAnim && reelSpinning[col] ? (
+                      <ReelStrip key={`${reelAnim.id}-${col}`} anim={reelAnim} col={col} height={height} />
+                    ) : (
+                      <div className="flex flex-col gap-[3px] h-full">
+                        {[0, 1, 2, 3].map((row) => {
+                          const cell = displayGrid[row]?.[col];
+                          if (!cell) return null;
+                          const symbolData = SYMBOLS[cell.symbolIndex];
+                          const isWinning = winningCells.has(`${row}-${col}`) && !isSpinning;
+                          const dimmed = winningCells.size > 0 && !isSpinning && !isWinning;
+                          return (
+                            <motion.div
+                              key={`${row}-${col}`}
+                              className="relative flex-1 min-h-0 cursor-pointer"
+                              animate={isWinning ? { scale: [1, 1.1, 1] } : { scale: 1 }}
+                              transition={{ duration: 0.55, repeat: isWinning ? Infinity : 0 }}
+                              style={{ opacity: dimmed ? 0.38 : 1, transition: "opacity .25s", zIndex: isWinning ? 2 : 1 }}
+                              onClick={() => {
+                                if (!isSpinning && symbolData) {
+                                  setSelectedSymbol({ index: cell.symbolIndex, name: symbolData.name, payouts: symbolData.payout.map((p) => p * currentBet) });
+                                  hapticFeedback("light");
+                                }
+                              }}
+                            >
+                              <ReelCell cell={cell} winning={isWinning} />
+                            </motion.div>
+                          );
+                        })}
                       </div>
-                      
-                      {isWinning && (
-                        <motion.div 
-                          className="absolute inset-0 pointer-events-none"
-                          animate={{ opacity: [0, 0.4, 0] }}
-                          transition={{ duration: 0.6, repeat: Infinity }}
-                          style={{ background: 'radial-gradient(circle, rgba(212,175,55,0.5) 0%, transparent 70%)' }}
-                        />
-                      )}
-                    </motion.div>
-                  );
-                })}
-              </div>
-            ))}
+                    )
+                  }
+                </ReelWindow>
+              ))}
+            </div>
+            {/* curved glass: dark top and bottom edges and a soft glare */}
+            <div className="absolute inset-0 pointer-events-none rounded-[13px]" style={{ background: "linear-gradient(180deg, rgba(0,0,0,.75) 0%, rgba(0,0,0,0) 14%, rgba(0,0,0,0) 86%, rgba(0,0,0,.75) 100%)" }} />
+            <div className="absolute inset-0 pointer-events-none rounded-[13px]" style={{ background: "linear-gradient(115deg, rgba(255,255,255,.10) 0%, rgba(255,255,255,0) 32%, rgba(255,255,255,0) 70%, rgba(255,255,255,.05) 100%)" }} />
           </div>
+          <AnimatePresence>{winBurst > 0 && winAmount >= currentBet && !isSpinning && <CoinBurst key={winBurst} big={winAmount >= currentBet * 10} />}</AnimatePresence>
         </div>
 
         {/* Symbol Info Popup */}
@@ -922,7 +918,7 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
                   animate={{ scale: [1, 1.1, 1] }}
                   transition={{ duration: 0.5, repeat: 3 }}
                 >
-                  {formatStars(winAmount)} ★
+                  {formatStars(shownWin || winAmount)} ★
                 </motion.div>
                 {winningSymbolName && (
                   <div className="text-green-400/70 text-[8px] mt-0.5 truncate">
@@ -1497,5 +1493,160 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
         )}
       </AnimatePresence>
     </div>
+  );
+}
+
+
+/* ---------------- Reel pieces ---------------- */
+
+const REEL_GAP = 3;
+
+/** One reel window: a curved drum background; measures its height for the strip. */
+function ReelWindow({ tense, children }: { tense: boolean; children: (height: number) => React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState(0);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setHeight(el.clientHeight));
+    ro.observe(el);
+    setHeight(el.clientHeight);
+    return () => ro.disconnect();
+  }, []);
+  return (
+    <div
+      ref={ref}
+      className="relative overflow-hidden rounded-[8px]"
+      style={{
+        background: "linear-gradient(90deg,#0d0620 0%,#2a1a55 30%,#352270 50%,#2a1a55 70%,#0d0620 100%)",
+        boxShadow: tense ? "0 0 0 2px #ffd23f, 0 0 18px #ffb000, inset 0 0 14px rgba(255,200,60,.5)" : "inset 0 0 0 1px rgba(255,215,120,.12)",
+        transition: "box-shadow .2s",
+      }}
+    >
+      {tense && <div className="absolute inset-0 z-10 pointer-events-none gs-tense" />}
+      {height > 0 && children(height)}
+    </div>
+  );
+}
+
+/** A symbol on the reel, with the gold frame and multiplier badge when the cell has one. */
+function ReelCell({ cell, winning = false }: { cell: ReelCellData; winning?: boolean }) {
+  const symbolData = SYMBOLS[cell.symbolIndex];
+  return (
+    <div
+      className="relative w-full h-full flex items-center justify-center rounded-[6px]"
+      style={{
+        background: winning
+          ? "radial-gradient(circle, rgba(255,215,90,.45) 0%, rgba(255,170,0,.12) 60%, transparent 75%)"
+          : cell.hasFrame ? "linear-gradient(135deg, rgba(212,175,55,0.18) 0%, rgba(139,115,85,0.08) 100%)" : "transparent",
+        boxShadow: winning
+          ? "0 0 0 2px #ffe27a, 0 0 16px rgba(255,200,60,.85)"
+          : cell.hasFrame ? "inset 0 0 0 2px #D4AF37, 0 0 12px rgba(212,175,55,0.35)" : "none",
+      }}
+    >
+      <div className="w-[86%] h-[86%] flex items-center justify-center [&>svg]:w-full [&>svg]:h-full">
+        <SlotSymbol id={symbolData?.id || "gem"} size={48} />
+      </div>
+      {cell.hasFrame && cell.frameType === "multiplier" && (
+        <div className="absolute bottom-0 right-0.5 text-[9px] font-black z-10 text-[#ffe08a]" style={{ textShadow: "0 0 5px rgba(212,175,55,0.9), 0 1px 0 #000" }}>
+          {cell.frameValue}x
+        </div>
+      )}
+      {winning && <div className="absolute inset-0 rounded-[6px] overflow-hidden pointer-events-none"><div className="gs-shine" /></div>}
+    </div>
+  );
+}
+
+/**
+ * A spinning reel strip: the previous symbols at the bottom, random ones in the middle and the
+ * result on top. The strip winds back a little, races down with motion blur and lands with a bounce.
+ */
+function ReelStrip({ anim, col, height }: { anim: ReelAnim; col: number; height: number }) {
+  const cellH = (height - REEL_GAP * 3) / 4;
+  const step = cellH + REEL_GAP;
+  const duration = anim.durations[col] / 1000;
+  const strip = useMemo(() => {
+    const count = Math.max(10, Math.round(anim.durations[col] / 42));
+    const random = Array.from({ length: count }, () => ({ symbolIndex: Math.floor(Math.random() * 11), hasFrame: false, frameType: null, frameValue: 0, jackpotIndex: -1 }));
+    const finalCol = [0, 1, 2, 3].map((r) => anim.final[r][col]);
+    const prevCol = [0, 1, 2, 3].map((r) => anim.prev[r]?.[col] ?? random[r]);
+    return [...finalCol, ...random, ...prevCol];
+  }, [anim, col]);
+  const start = -(strip.length - 4) * step;
+  return (
+    <motion.div
+      className="absolute inset-x-0 top-0"
+      initial={{ y: start, filter: "blur(0px)" }}
+      animate={{
+        y: [start, start - step * 0.32, step * 0.22, 0],
+        filter: ["blur(0px)", "blur(0px)", "blur(3.5px)", "blur(3.5px)", "blur(0px)", "blur(0px)"],
+      }}
+      transition={{
+        y: { duration, times: [0, 0.08, 0.93, 1], ease: ["easeOut", [0.45, 0.05, 0.25, 1], "easeOut"] },
+        filter: { duration, times: [0, 0.08, 0.2, 0.78, 0.9, 1] },
+      }}
+    >
+      {strip.map((cell, i) => (
+        <div key={i} style={{ height: cellH, marginBottom: REEL_GAP }}>
+          <ReelCell cell={cell} />
+        </div>
+      ))}
+    </motion.div>
+  );
+}
+
+/** Chasing marquee bulbs around the cabinet; faster and brighter on a win. */
+function MarqueeLights({ win }: { win: boolean }) {
+  const bulbs = useMemo(() => {
+    const list: { x: number; y: number }[] = [];
+    const top = 14, side = 11;
+    for (let i = 0; i < top; i++) list.push({ x: 4 + (92 * i) / (top - 1), y: 0 });
+    for (let i = 1; i < side; i++) list.push({ x: 100, y: (100 * i) / side });
+    for (let i = top - 1; i >= 0; i--) list.push({ x: 4 + (92 * i) / (top - 1), y: 100 });
+    for (let i = side - 1; i >= 1; i--) list.push({ x: 0, y: (100 * i) / side });
+    return list;
+  }, []);
+  return (
+    <div className="absolute inset-[3px] pointer-events-none z-20">
+      {bulbs.map((b, i) => (
+        <span
+          key={i}
+          className={win ? "gs-bulb gs-bulb-win" : "gs-bulb"}
+          style={{ left: `${b.x}%`, top: `${b.y}%`, animationDelay: `${(i % 4) * (win ? 0.07 : 0.25)}s` }}
+        />
+      ))}
+    </div>
+  );
+}
+
+/** Gold coins bursting out of the machine on a win. */
+function CoinBurst({ big }: { big: boolean }) {
+  const coins = useMemo(() => Array.from({ length: big ? 34 : 16 }, () => ({
+    x: (Math.random() - 0.5) * (big ? 360 : 240),
+    up: 80 + Math.random() * (big ? 200 : 120),
+    rot: (Math.random() - 0.5) * 720,
+    s: 14 + Math.random() * 12,
+    d: 1.1 + Math.random() * 0.6,
+    delay: Math.random() * 0.25,
+  })), [big]);
+  return (
+    <motion.div className="absolute left-1/2 top-1/2 z-30 pointer-events-none" initial={{ opacity: 1 }} exit={{ opacity: 0 }}>
+      {coins.map((c, i) => (
+        <motion.div
+          key={i}
+          className="absolute rounded-full flex items-center justify-center text-[#8a5300] font-black"
+          style={{
+            width: c.s, height: c.s, marginLeft: -c.s / 2, marginTop: -c.s / 2, fontSize: c.s * 0.55,
+            background: "radial-gradient(circle at 35% 30%, #fff6c0 0%, #ffd23f 40%, #c98a10 100%)",
+            boxShadow: "inset 0 0 0 1.5px #a86a00, 0 2px 4px rgba(0,0,0,.4)",
+          }}
+          initial={{ x: 0, y: 0, rotate: 0, opacity: 0, scale: 0.4 }}
+          animate={{ x: c.x, y: [0, -c.up, 260], rotate: c.rot, opacity: [0, 1, 1, 0], scale: 1 }}
+          transition={{ duration: c.d, delay: c.delay, ease: ["easeOut", "easeIn"], times: [0, 0.35, 1] }}
+        >
+          ★
+        </motion.div>
+      ))}
+    </motion.div>
   );
 }
