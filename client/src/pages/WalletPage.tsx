@@ -332,9 +332,13 @@ export function WalletPage({ balance, onBack, onBalanceChange }: WalletPageProps
   const MIN_WITHDRAW_STARS = 10 * STARS_PER_USD;
   const handleWithdraw = () => {
     const amount = Math.floor(parseFloat(withdrawAmount));
-    if (amount >= MIN_WITHDRAW_STARS && amount <= starsBalance && withdrawAddress.trim() && selectedNetwork) {
-      withdrawMutation.mutate({ amount, address: withdrawAddress.trim(), network: selectedNetwork });
-    }
+    const address = withdrawAddress.trim();
+    const fail = (title: string) => toast({ title, variant: "destructive" });
+    if (!selectedNetwork) return fail(isRu ? "Выберите сеть для вывода" : "Choose a network");
+    if (address.length < 10) return fail(isRu ? "Укажите полный адрес кошелька (от 10 символов)" : "Enter the full wallet address (10+ characters)");
+    if (!(amount >= MIN_WITHDRAW_STARS)) return fail(isRu ? `Минимальная сумма вывода: ${MIN_WITHDRAW_STARS} ★` : `Minimum withdrawal: ${MIN_WITHDRAW_STARS} ★`);
+    if (amount > starsBalance) return fail(isRu ? "Недостаточно звёзд" : "Not enough Stars");
+    withdrawMutation.mutate({ amount, address, network: selectedNetwork });
   };
 
   const handleBuyStars = async (amount: number) => {
@@ -631,10 +635,29 @@ export function WalletPage({ balance, onBack, onBalanceChange }: WalletPageProps
                       onChange={(e) => setDepositTxHash(e.target.value)}
                       data-testid="input-deposit-txhash"
                     />
+                    <p className="text-[11px] text-muted-foreground">
+                      {isRu
+                        ? "Хэш (ID) транзакции — длинная строка латиницей и цифрами из вашего кошелька или обозревателя блоков, от 16 символов."
+                        : "Transaction hash: the long Latin/digit string from your wallet or block explorer, 16+ characters."}
+                    </p>
                     <Button
                       className="w-full"
-                      onClick={() => depositMutation.mutate()}
-                      disabled={depositMutation.isPending || !(parseFloat(depositAmount) > 0) || depositTxHash.trim().length < 16}
+                      onClick={() => {
+                        // Explain what is wrong instead of a silently disabled button
+                        const hash = depositTxHash.trim();
+                        if (!(parseFloat(depositAmount) > 0)) {
+                          toast({ title: isRu ? "Укажите сумму перевода в USD" : "Enter the amount in USD", variant: "destructive" });
+                        } else if (hash.length < 16 || !/^[A-Za-z0-9_\-:+/=]+$/.test(hash)) {
+                          toast({
+                            title: isRu ? "Неверный хэш транзакции" : "Invalid transaction hash",
+                            description: isRu ? "Скопируйте хэш (ID) перевода из кошелька: только латиница и цифры, от 16 символов." : "Copy the transfer hash from your wallet: Latin letters and digits, 16+ characters.",
+                            variant: "destructive",
+                          });
+                        } else {
+                          depositMutation.mutate();
+                        }
+                      }}
+                      disabled={depositMutation.isPending}
                       data-testid="button-submit-deposit"
                     >
                       {depositMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : (isRu ? "Отправить на проверку" : "Submit for review")}
@@ -754,14 +777,7 @@ export function WalletPage({ balance, onBack, onBalanceChange }: WalletPageProps
                   />
                   <Button
                     onClick={handleWithdraw}
-                    disabled={
-                      !withdrawAmount ||
-                      !withdrawAddress.trim() ||
-                      !selectedNetwork ||
-                      parseFloat(withdrawAmount) > starsBalance ||
-                      parseFloat(withdrawAmount) < MIN_WITHDRAW_STARS ||
-                      withdrawMutation.isPending
-                    }
+                    disabled={withdrawMutation.isPending}
                     data-testid="button-withdraw"
                   >
                     {withdrawMutation.isPending ? "..." : t("withdraw")}

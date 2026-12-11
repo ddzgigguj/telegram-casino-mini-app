@@ -31,7 +31,11 @@ export class BetValidationError extends Error {
 
 /** Uniform error responses (no internal details leaked). */
 export function sendError(res: Response, error: unknown, context?: string) {
-  if (error instanceof ZodError) return res.status(400).json({ error: "Invalid request", details: error.errors.map((e) => e.message) });
+  if (error instanceof ZodError) {
+    // Our own Russian messages are shown as they are; zod's built-in English ones get a generic text
+    const own = error.errors.map((e) => e.message).find((m) => /[А-Яа-яЁё]/.test(m));
+    return res.status(400).json({ error: own ?? "Проверьте введённые данные", details: error.errors.map((e) => e.message) });
+  }
   if (error instanceof InsufficientFundsError) return res.status(400).json({ error: "Insufficient balance" });
   if (error instanceof BetValidationError) return res.status(400).json({ error: error.message });
   if (error instanceof NotFoundError) return res.status(404).json({ error: error.message });

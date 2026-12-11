@@ -299,7 +299,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const data = z.object({
         amount: z.number().positive().max(1_000_000),
-        txHash: z.string().trim().min(16).max(128).regex(/^[A-Za-z0-9_\-:+/=]+$/),
+        txHash: z.string().trim().min(16, "Неверный хэш транзакции: от 16 символов").max(128, "Неверный хэш транзакции").regex(/^[A-Za-z0-9_\-:+/=]+$/, "Неверный хэш транзакции: только латиница и цифры"),
         network: z.enum(["ton", "trc20"]).optional().default("ton"),
       }).parse(req.body);
       const settings = await storage.getSettings();
@@ -327,15 +327,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const MIN_WITHDRAW_STARS = 10 * STARS_PER_USD;
       const data = z.object({
         amount: z.number().int().min(MIN_WITHDRAW_STARS, `Минимальная сумма вывода: ${MIN_WITHDRAW_STARS} ★ (10 USDT)`).max(5_000_000),
-        walletAddress: z.string().trim().min(10, "Укажите адрес кошелька").max(128),
-        network: z.string().trim().min(2, "Выберите сеть для вывода").max(20).regex(/^[A-Za-z0-9 ()-]+$/),
+        walletAddress: z.string().trim().min(10, "Укажите полный адрес кошелька (от 10 символов)").max(128, "Слишком длинный адрес"),
+        network: z.string().trim().min(2, "Выберите сеть для вывода").max(20).regex(/^[A-Za-z0-9 ()-]+$/, "Выберите сеть для вывода"),
       }).parse(req.body);
 
-      const MIN_WAGER_FOR_WITHDRAWAL = 20;
+      const MIN_WAGER_FOR_WITHDRAWAL = 20; // USD = 1000 ★
       const totalWagered = await storage.getTotalWagered(req.userId!);
       if (totalWagered < MIN_WAGER_FOR_WITHDRAWAL) {
         return res.status(400).json({
-          error: `Для вывода необходимо сделать ставок на сумму минимум $${MIN_WAGER_FOR_WITHDRAWAL}. Сейчас: $${totalWagered.toFixed(2)}`,
+          error: `Для вывода нужно сделать ставок минимум на ${MIN_WAGER_FOR_WITHDRAWAL * STARS_PER_USD} ★. Сейчас: ${Math.floor(totalWagered * STARS_PER_USD)} ★`,
         });
       }
 
