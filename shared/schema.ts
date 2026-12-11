@@ -179,6 +179,12 @@ export const settings = pgTable("settings", {
   telegramChannelLink: text("telegram_channel_link"), // Admin-configurable Telegram channel link
   giftsBusinessConnectionId: text("gifts_business_connection_id"), // business account that holds NFT gifts
   giftsAccountUsername: text("gifts_account_username"), // shown to players: "send gifts to @..."
+  // NFT market prices (see server/giftMarket.ts)
+  giftMarketAuto: boolean("gift_market_auto").default(true), // update NFT prices from the market once a day
+  giftStarUsd: doublePrecision("gift_star_usd").default(0.015), // USD value of one Star used to convert floor prices
+  giftMarkupPercent: doublePrecision("gift_markup_percent").default(0), // added on top of the market price
+  giftMarketSyncedAt: timestamp("gift_market_synced_at"),
+  giftMarketDataDate: text("gift_market_data_date"), // date of the market snapshot used
   updatedAt: timestamp("updated_at").defaultNow(),
   updatedBy: text("updated_by"),
 });
@@ -975,6 +981,8 @@ export const giftCollections = pgTable("gift_collections", {
   priceStars: money("price_stars").notNull().default(0),
   imageUrl: text("image_url"),
   isActive: boolean("is_active").notNull().default(false), // usable in upgrades/cases only when priced and active
+  priceAuto: boolean("price_auto").notNull().default(true), // price follows the market; false = set by hand
+  marketFloorUsd: doublePrecision("market_floor_usd"), // last market floor price
   updatedAt: timestamp("updated_at").defaultNow(),
 });
 export type GiftCollection = typeof giftCollections.$inferSelect;

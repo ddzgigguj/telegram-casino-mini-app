@@ -12,6 +12,7 @@ import { storage, ConflictError, NotFoundError, InsufficientFundsError } from ".
 import { secureRandom } from "./rng";
 import { sendError, afterSettlement } from "./gameSettlement";
 import { getBot } from "./telegramBot";
+import { syncGiftMarket, repriceFromStoredFloors } from "./giftMarket";
 
 // ============================================================================
 // Telegram Business account: receives NFT gifts from players and sends won ones out.
@@ -580,8 +581,12 @@ export function registerGiftRoutes(app: Express) {
         priceStars: z.number().min(0).max(10_000_000),
         imageUrl: z.string().trim().url().max(500).nullable().optional(),
         isActive: z.boolean(),
+        priceAuto: z.boolean().optional(),
       }).parse(req.body);
-      const values = { name: data.name, priceStars: roundMoney(data.priceStars), imageUrl: data.imageUrl ?? null, isActive: data.isActive };
+      const values = {
+        name: data.name, priceStars: roundMoney(data.priceStars), imageUrl: data.imageUrl ?? null, isActive: data.isActive,
+        ...(data.priceAuto !== undefined ? { priceAuto: data.priceAuto } : {}),
+      };
 
       if (data.id) {
         const [row] = await db.update(giftCollections).set({ ...values, updatedAt: new Date() }).where(eq(giftCollections.id, data.id)).returning();
@@ -598,6 +603,47 @@ export function registerGiftRoutes(app: Express) {
       res.json(created);
     } catch (error) {
       sendError(res, error, "Gift collection save error");
+    }
+  });
+
+  // ---------- Market prices ----------
+
+  const marketView = (s: any) => ({
+    auto: s.giftMarketAuto !== false,
+    starUsd: Number(s.giftStarUsd ?? 0.015),
+    markupPercent: Number(s.giftMarkupPercent ?? 0),
+    syncedAt: s.giftMarketSyncedAt ?? null,
+    dataDate: s.giftMarketDataDate ?? null,
+  });
+
+  app.get("/api/admin/gifts/market", async (_req, res) => {
+    try {
+      res.json(marketView(await storage.getSettings()));
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
+  app.put("/api/admin/gifts/market", async (req, res) => {
+    try {
+      const data = z.object({
+        auto: z.boolean(),
+        starUsd: z.number().min(0.001).max(1),
+        markupPercent: z.number().min(-90).max(500),
+      }).parse(req.body);
+      await db.update(settings).set({ giftMarketAuto: data.auto, giftStarUsd: data.starUsd, giftMarkupPercent: data.markupPercent } as any).where(eq(settings.id, "global"));
+      const repriced = await repriceFromStoredFloors();
+      res.json({ ...marketView(await storage.getSettings()), repriced });
+    } catch (error) {
+      sendError(res, error, "Market settings error");
+    }
+  });
+
+  app.post("/api/admin/gifts/market/sync", async (_req, res) => {
+    try {
+      res.json(await syncGiftMarket());
+    } catch (error) {
+      res.status(502).json({ error: (error as Error).message, errorRu: "Не удалось получить цены с рынка, попробуйте позже. Старые цены сохранены." });
     }
   });
 

@@ -17,6 +17,8 @@ interface AdminCollection {
   priceStars: number;
   imageUrl: string | null;
   isActive: boolean;
+  priceAuto: boolean;
+  marketFloorUsd: number | null;
   houseStock: number;
   inPlayerInventories: number;
 }
@@ -54,6 +56,7 @@ export function GiftsAdmin() {
   return (
     <div className="space-y-4">
       <ConnectionCard />
+      <MarketCard />
       <CollectionsCard />
       <CasesCard />
     </div>
@@ -88,15 +91,85 @@ function ConnectionCard() {
   );
 }
 
+interface MarketSettings { auto: boolean; starUsd: number; markupPercent: number; syncedAt: string | null; dataDate: string | null }
+
+/** Market prices: every collection with an English name, picture and a daily price from the market. */
+function MarketCard() {
+  const { toast } = useToast();
+  const { data } = useQuery<MarketSettings>({ queryKey: ["/api/admin/gifts/market"] });
+  const [form, setForm] = useState<{ auto: boolean; starUsd: string; markup: string } | null>(null);
+  const f = form ?? (data ? { auto: data.auto, starUsd: String(data.starUsd), markup: String(data.markupPercent) } : null);
+
+  const sync = useMutation({
+    mutationFn: async () => (await apiRequest("POST", "/api/admin/gifts/market/sync")).json(),
+    onSuccess: (r: { added: number; priced: number; renamed: number; total: number; dataDate: string }) => {
+      invalidateAll();
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/gifts/market"] });
+      toast({ title: `Цены обновлены: ${r.total} коллекций`, description: `Новых ${r.added}, цен обновлено ${r.priced}, данные рынка от ${r.dataDate}` });
+    },
+    onError: (e) => toast({ title: "Ошибка", description: apiErrorText(e), variant: "destructive" }),
+  });
+  const save = useMutation({
+    mutationFn: async () => (await apiRequest("PUT", "/api/admin/gifts/market", {
+      auto: f!.auto, starUsd: Number(f!.starUsd), markupPercent: Number(f!.markup) || 0,
+    })).json(),
+    onSuccess: (r: { repriced: number }) => {
+      setForm(null);
+      invalidateAll();
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/gifts/market"] });
+      toast({ title: "Сохранено", description: `Пересчитано цен: ${r.repriced}` });
+    },
+    onError: (e) => toast({ title: "Ошибка", description: apiErrorText(e), variant: "destructive" }),
+  });
+
+  if (!f) return null;
+  const starUsd = Number(f.starUsd) || 0;
+  return (
+    <Card>
+      <CardHeader className="pb-2"><CardTitle className="text-base">Цены NFT по рынку</CardTitle></CardHeader>
+      <CardContent className="space-y-2 text-sm">
+        <p className="text-xs text-muted-foreground">
+          Все коллекции Telegram-подарков загружаются сами: английское название, картинка и минимальная цена на рынке Fragment.
+          Цены обновляются автоматически раз в день. Новые коллекции появляются выключенными — включите нужные ниже.
+        </p>
+        <div className="flex items-center gap-2"><Switch checked={f.auto} onCheckedChange={(v) => setForm({ ...f, auto: v })} /> Обновлять цены автоматически</div>
+        <div className="grid grid-cols-2 gap-2">
+          <label className="text-[11px] text-muted-foreground">Цена 1 ★ в $
+            <Input className="h-8 text-xs mt-0.5" type="number" step="0.001" value={f.starUsd} onChange={(e) => setForm({ ...f, starUsd: e.target.value })} data-testid="input-star-usd" />
+          </label>
+          <label className="text-[11px] text-muted-foreground">Наценка, %
+            <Input className="h-8 text-xs mt-0.5" type="number" value={f.markup} onChange={(e) => setForm({ ...f, markup: e.target.value })} data-testid="input-markup" />
+          </label>
+        </div>
+        <p className="text-[11px] text-muted-foreground">
+          Пример: NFT за $10 на рынке = {starUsd > 0 ? Math.round((10 / starUsd) * (1 + (Number(f.markup) || 0) / 100)) : "—"} ★.
+          {data?.syncedAt ? ` Последнее обновление: ${new Date(data.syncedAt).toLocaleString("ru-RU")}, данные рынка от ${data.dataDate}.` : " Ещё не обновлялось."}
+        </p>
+        <div className="grid grid-cols-2 gap-2">
+          <Button size="sm" variant="outline" onClick={() => sync.mutate()} disabled={sync.isPending} data-testid="button-market-sync">
+            <RefreshCw className={`w-4 h-4 mr-1 ${sync.isPending ? "animate-spin" : ""}`} /> {sync.isPending ? "Загружаем…" : "Обновить сейчас"}
+          </Button>
+          <Button size="sm" onClick={() => save.mutate()} disabled={!form || save.isPending || !(starUsd > 0)}>
+            <Save className="w-4 h-4 mr-1" /> Сохранить
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
 function CollectionsCard() {
   const { toast } = useToast();
   const { data: rows = [] } = useQuery<AdminCollection[]>({ queryKey: COLLECTIONS_KEY });
-  const [drafts, setDrafts] = useState<Record<string, { price: string; image: string; active: boolean }>>({});
+  const [drafts, setDrafts] = useState<Record<string, { price: string; image: string; active: boolean; auto: boolean }>>({});
+  const [query, setQuery] = useState("");
+  const [onlyActive, setOnlyActive] = useState(false);
+  const [limit, setLimit] = useState(30);
   const emptyNew = { name: "", price: "", image: "" };
   const [draftNew, setDraftNew] = useState(emptyNew);
 
   const save = useMutation({
-    mutationFn: async (body: { id?: string; name: string; priceStars: number; imageUrl: string | null; isActive: boolean }) =>
+    mutationFn: async (body: { id?: string; name: string; priceStars: number; imageUrl: string | null; isActive: boolean; priceAuto?: boolean }) =>
       (await apiRequest("POST", "/api/admin/gifts/collections", body)).json(),
     onSuccess: (_row, body) => {
       invalidateAll();
@@ -117,11 +190,11 @@ function CollectionsCard() {
     const name = draftNew.name.trim();
     if (!name || save.isPending) return;
     const priceStars = Math.max(0, Number(draftNew.price) || 0);
-    save.mutate({ name, priceStars, imageUrl: draftNew.image.trim() || null, isActive: priceStars > 0 });
+    save.mutate({ name, priceStars, imageUrl: draftNew.image.trim() || null, isActive: priceStars > 0, priceAuto: false });
   };
 
-  const draftOf = (c: AdminCollection) => drafts[c.id] ?? { price: String(c.priceStars), image: c.imageUrl ?? "", active: c.isActive };
-  const setDraft = (c: AdminCollection, patch: Partial<{ price: string; image: string; active: boolean }>) =>
+  const draftOf = (c: AdminCollection) => drafts[c.id] ?? { price: String(c.priceStars), image: c.imageUrl ?? "", active: c.isActive, auto: c.priceAuto };
+  const setDraft = (c: AdminCollection, patch: Partial<{ price: string; image: string; active: boolean; auto: boolean }>) =>
     setDrafts((d) => ({ ...d, [c.id]: { ...draftOf(c), ...patch } }));
 
   return (
@@ -129,31 +202,53 @@ function CollectionsCard() {
       <CardHeader className="pb-2"><CardTitle className="text-base">Коллекции и цены (★)</CardTitle></CardHeader>
       <CardContent className="space-y-3">
         <p className="text-xs text-muted-foreground">
-          Коллекции добавляются автоматически, когда приходит подарок. Подарок участвует в апгрейде и кейсах, только если у коллекции есть цена и она включена.
-          «Склад» — NFT, которые можно выдать игрокам при выводе.
+          Подарок участвует в апгрейде и кейсах, только если коллекция включена и у неё есть цена.
+          «Авто» — цена следует за рынком; выключите, чтобы задать свою. «Склад» — NFT, которые можно выдать при выводе.
         </p>
-        {rows.map((c) => {
+        <div className="flex items-center gap-2">
+          <Input className="h-8 text-xs" placeholder={`Поиск среди ${rows.length} коллекций`} value={query} onChange={(e) => { setQuery(e.target.value); setLimit(30); }} data-testid="input-nft-search" />
+          <label className="flex items-center gap-1 text-[11px] whitespace-nowrap"><Switch checked={onlyActive} onCheckedChange={setOnlyActive} /> Включённые</label>
+        </div>
+        {(() => {
+          const q = query.trim().toLowerCase();
+          const list = rows
+            .filter((c) => (!onlyActive || c.isActive) && (!q || c.name.toLowerCase().includes(q) || c.id.includes(q)))
+            .sort((a, b) => Number(b.isActive) - Number(a.isActive) || b.priceStars - a.priceStars);
+          return (
+            <>
+              {list.slice(0, limit).map((c) => {
           const d = draftOf(c);
           return (
             <div key={c.id} className="flex items-center gap-2 border-b border-border pb-2">
               <GiftImage src={d.image || c.imageUrl} alt={c.name} className="w-10 h-10" />
               <div className="flex-1 min-w-0">
                 <div className="text-sm font-semibold truncate">{c.name}</div>
-                <div className="text-[10px] text-muted-foreground">склад {c.houseStock} · у игроков {c.inPlayerInventories}</div>
-                <Input className="h-7 text-xs mt-1" placeholder="URL картинки" value={d.image} onChange={(e) => setDraft(c, { image: e.target.value })} />
+                <div className="text-[10px] text-muted-foreground">
+                  {c.marketFloorUsd ? `рынок $${c.marketFloorUsd.toLocaleString("en-US")} · ` : ""}склад {c.houseStock} · у игроков {c.inPlayerInventories}
+                </div>
+                {c.marketFloorUsd ? (
+                  <label className="flex items-center gap-1 text-[10px] text-muted-foreground mt-1"><Switch className="scale-75 -ml-1" checked={d.auto} onCheckedChange={(v) => setDraft(c, { auto: v })} /> Авто-цена</label>
+                ) : null}
               </div>
-              <Input className="h-8 w-20 text-xs" type="number" value={d.price} onChange={(e) => setDraft(c, { price: e.target.value })} />
-              <Switch checked={d.active} onCheckedChange={(v) => setDraft(c, { active: v })} />
+              <Input className="h-8 w-20 text-xs" type="number" value={d.price} disabled={d.auto && !!c.marketFloorUsd} onChange={(e) => setDraft(c, { price: e.target.value })} />
+              <Switch checked={d.active} onCheckedChange={(v) => setDraft(c, { active: v })} data-testid={`switch-nft-${c.id}`} />
               <Button
                 size="icon" variant="outline" className="h-8 w-8"
-                disabled={save.isPending}
-                onClick={() => save.mutate({ id: c.id, name: c.name, priceStars: Number(d.price) || 0, imageUrl: d.image.trim() || null, isActive: d.active })}
+                disabled={save.isPending || !drafts[c.id]}
+                onClick={() => save.mutate({ id: c.id, name: c.name, priceStars: Number(d.price) || 0, imageUrl: d.image.trim() || null, isActive: d.active, priceAuto: d.auto })}
               >
                 <Save className="w-4 h-4" />
               </Button>
             </div>
           );
         })}
+              {list.length > limit && (
+                <Button size="sm" variant="outline" className="w-full" onClick={() => setLimit((n) => n + 50)}>Показать ещё ({list.length - limit})</Button>
+              )}
+              {list.length === 0 && <p className="text-xs text-muted-foreground text-center py-2">Ничего не найдено</p>}
+            </>
+          );
+        })()}
         <form className="rounded-xl border border-primary/30 p-3 space-y-2" onSubmit={(e) => { e.preventDefault(); addNew(); }}>
           <div className="text-sm font-semibold">Добавить NFT</div>
           <Input placeholder="Название, например Plush Pepe" maxLength={64} value={draftNew.name} onChange={(e) => setDraftNew({ ...draftNew, name: e.target.value })} data-testid="input-new-nft" />
