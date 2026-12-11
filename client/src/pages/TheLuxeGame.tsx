@@ -22,17 +22,17 @@ const REEL_COUNT = 5;
 const ROWS = 4;
 
 const SYMBOLS = [
-  { id: "diamond_suit", name: "Бубны", payout: [0, 0, 1.4, 3.5, 7] },
-  { id: "club_suit", name: "Трефы", payout: [0, 0, 1.4, 3.5, 7] },
-  { id: "spade_suit", name: "Пики", payout: [0, 0, 1.4, 3.5, 7] },
-  { id: "heart_suit", name: "Червы", payout: [0, 0, 1.4, 3.5, 7] },
-  { id: "dice", name: "Кости", payout: [0, 0, 3.5, 14, 35] },
-  { id: "chips", name: "Фишки", payout: [0, 0, 7, 35, 105] },
-  { id: "cards", name: "Карты", payout: [0, 0, 14, 70, 175] },
-  { id: "crown", name: "Корона", payout: [0, 0, 70, 210, 700] },
-  { id: "gem", name: "Бриллиант", payout: [0, 0, 140, 350, 1400] },
+  { id: "diamond_suit", name: "Лимон", payout: [0, 0, 1.4, 3.5, 7] },
+  { id: "club_suit", name: "Слива", payout: [0, 0, 1.4, 3.5, 7] },
+  { id: "spade_suit", name: "Апельсин", payout: [0, 0, 1.4, 3.5, 7] },
+  { id: "heart_suit", name: "Вишня", payout: [0, 0, 1.4, 3.5, 7] },
+  { id: "dice", name: "Виноград", payout: [0, 0, 3.5, 14, 35] },
+  { id: "chips", name: "Арбуз", payout: [0, 0, 7, 35, 105] },
+  { id: "cards", name: "Колокол", payout: [0, 0, 14, 70, 175] },
+  { id: "crown", name: "BAR", payout: [0, 0, 70, 210, 700] },
+  { id: "gem", name: "Семёрка", payout: [0, 0, 140, 350, 1400] },
   { id: "wild", name: "Wild", payout: [0, 0, 140, 350, 1400], isWild: true },
-  { id: "scatter", name: "Фриспины", payout: [0, 0, 0, 0, 0], isScatter: true },
+  { id: "scatter", name: "Бонус", payout: [0, 0, 0, 0, 0], isScatter: true },
 ];
 
 type BonusMode = "none" | "black_and_gold" | "golden_hits" | "velvet_nights";

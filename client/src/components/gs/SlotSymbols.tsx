@@ -1,86 +1,189 @@
 import type { ReactNode } from "react";
 
-/** GRAND STAKE slot symbols, drawn in a 100x100 box. */
-const Suit = ({ d, a, b }: { d: string; a: string; b: string }) => (
+/**
+ * GRAND STAKE slot symbols in the classic casino style (fruits, bell, BAR, lucky 7),
+ * drawn as glossy vectors in a 100x100 box. Ids are kept from the game's symbol table.
+ */
+
+const Gloss = ({ d, o = 0.55 }: { d: string; o?: number }) => <path d={d} fill="#fff" opacity={o} />;
+
+const defs = (
+  <defs>
+    <radialGradient id="ss-cherry" cx=".35" cy=".3" r=".75"><stop offset="0" stopColor="#ff8a9a" /><stop offset=".45" stopColor="#e5143c" /><stop offset="1" stopColor="#7a0018" /></radialGradient>
+    <radialGradient id="ss-lemon" cx=".35" cy=".3" r=".8"><stop offset="0" stopColor="#fffbc2" /><stop offset=".5" stopColor="#ffe23a" /><stop offset="1" stopColor="#c99a00" /></radialGradient>
+    <radialGradient id="ss-orange" cx=".35" cy=".3" r=".8"><stop offset="0" stopColor="#ffd59a" /><stop offset=".5" stopColor="#ff8a1a" /><stop offset="1" stopColor="#b84a00" /></radialGradient>
+    <radialGradient id="ss-plum" cx=".35" cy=".3" r=".8"><stop offset="0" stopColor="#e2a8ff" /><stop offset=".5" stopColor="#8b2bd6" /><stop offset="1" stopColor="#3d0b6e" /></radialGradient>
+    <radialGradient id="ss-grape" cx=".35" cy=".3" r=".75"><stop offset="0" stopColor="#c9a2ff" /><stop offset=".55" stopColor="#6a2bd0" /><stop offset="1" stopColor="#2a0a63" /></radialGradient>
+    <linearGradient id="ss-melon-rind" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#6fe36a" /><stop offset="1" stopColor="#11712a" /></linearGradient>
+    <linearGradient id="ss-melon" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#ff6f86" /><stop offset="1" stopColor="#e3123f" /></linearGradient>
+    <linearGradient id="ss-leaf" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#8ef06a" /><stop offset="1" stopColor="#1f8a2c" /></linearGradient>
+    <linearGradient id="ss-gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#fff3b0" /><stop offset=".35" stopColor="#ffd23f" /><stop offset=".7" stopColor="#e09a12" /><stop offset="1" stopColor="#8a5300" /></linearGradient>
+    <linearGradient id="ss-gold-edge" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#a86a00" /><stop offset="1" stopColor="#5a3300" /></linearGradient>
+    <linearGradient id="ss-red7" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#ff7a7a" /><stop offset=".45" stopColor="#ff1f3d" /><stop offset="1" stopColor="#9a0018" /></linearGradient>
+    <linearGradient id="ss-bar" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#3b3b4d" /><stop offset="1" stopColor="#0d0d16" /></linearGradient>
+    <linearGradient id="ss-wild" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#b36bff" /><stop offset=".5" stopColor="#6a1fd6" /><stop offset="1" stopColor="#2c0a6e" /></linearGradient>
+    <radialGradient id="ss-star" cx=".5" cy=".4" r=".6"><stop offset="0" stopColor="#fffbe0" /><stop offset=".4" stopColor="#ffd23f" /><stop offset="1" stopColor="#d97a00" /></radialGradient>
+    <radialGradient id="ss-bonus-bg" cx=".5" cy=".5" r=".5"><stop offset="0" stopColor="#ff5fa2" /><stop offset="1" stopColor="#9a0a5a" /></radialGradient>
+  </defs>
+);
+
+const Cherry = (
   <g>
-    <path d={d} fill={b} transform="translate(0 4)" />
-    <path d={d} fill={a} />
-    <path d={d} fill="#fff" opacity=".22" transform="translate(50 50) scale(.55) translate(-58 -62)" />
+    <path d="M38 62 Q44 34 64 16 M66 60 Q64 36 64 16" stroke="#2f7d1f" strokeWidth="4.5" fill="none" strokeLinecap="round" />
+    <path d="M64 16 Q78 8 88 18 Q76 26 64 16Z" fill="url(#ss-leaf)" />
+    <path d="M66 17 Q76 14 84 18" stroke="#c6ff9e" strokeWidth="1.5" fill="none" opacity=".7" />
+    <circle cx="36" cy="68" r="20" fill="url(#ss-cherry)" stroke="#5a0012" strokeWidth="1.5" />
+    <circle cx="68" cy="66" r="20" fill="url(#ss-cherry)" stroke="#5a0012" strokeWidth="1.5" />
+    <Gloss d="M26 60 Q30 52 38 52 Q32 56 30 64Z" o={0.75} />
+    <Gloss d="M58 58 Q62 50 70 50 Q64 54 62 62Z" o={0.75} />
   </g>
 );
 
-const HEART = "M50 84C18 62 12 46 12 34 12 22 22 14 32 14c8 0 14 4 18 11 4-7 10-11 18-11 10 0 20 8 20 20 0 12-6 28-38 50Z";
-const DIAMOND = "M50 10 82 50 50 90 18 50Z";
-const SPADE = "M50 10C34 30 14 40 14 58c0 12 9 19 19 19 7 0 11-3 14-7-1 8-4 14-10 18h26c-6-4-9-10-10-18 3 4 7 7 14 7 10 0 19-7 19-19 0-18-20-28-36-48Z";
-const CLUB = "M50 12c-11 0-19 8-19 18 0 4 1 7 3 10-3-2-6-2-9-2-10 0-17 8-17 18s7 18 17 18c8 0 13-4 16-9-1 9-4 15-10 19h38c-6-4-9-10-10-19 3 5 8 9 16 9 10 0 17-8 17-18s-7-18-17-18c-3 0-6 0-9 2 2-3 3-6 3-10 0-10-8-18-19-18Z";
+const Lemon = (
+  <g>
+    <path d="M10 54 Q12 30 50 24 Q88 30 90 54 Q88 78 50 84 Q12 78 10 54Z" fill="url(#ss-lemon)" stroke="#a37a00" strokeWidth="1.5" />
+    <path d="M8 54 L14 50 L14 58Z M92 54 L86 50 L86 58Z" fill="#e8c000" />
+    {[[30, 44], [44, 38], [62, 42], [36, 64], [56, 66], [72, 56]].map(([x, y]) => <circle key={`${x}${y}`} cx={x} cy={y} r="1.3" fill="#d4a800" opacity=".7" />)}
+    <path d="M50 24 Q56 12 70 12 Q64 22 50 24Z" fill="url(#ss-leaf)" />
+    <Gloss d="M22 44 Q32 30 52 30 Q34 36 28 52Z" o={0.7} />
+  </g>
+);
+
+const Orange = (
+  <g>
+    <circle cx="50" cy="56" r="34" fill="url(#ss-orange)" stroke="#8a3600" strokeWidth="1.5" />
+    {[[34, 44], [50, 36], [66, 46], [40, 66], [58, 70], [72, 60], [30, 58]].map(([x, y]) => <circle key={`${x}${y}`} cx={x} cy={y} r="1.3" fill="#c25a00" opacity=".6" />)}
+    <path d="M50 22 L50 14" stroke="#5a3a10" strokeWidth="4" strokeLinecap="round" />
+    <path d="M51 18 Q66 6 80 16 Q66 26 51 18Z" fill="url(#ss-leaf)" />
+    <path d="M54 18 Q66 13 76 16" stroke="#c6ff9e" strokeWidth="1.5" fill="none" opacity=".7" />
+    <Gloss d="M26 44 Q34 28 52 26 Q36 34 32 52Z" o={0.7} />
+  </g>
+);
+
+const Plum = (
+  <g>
+    <path d="M50 20 Q86 22 84 56 Q82 86 50 88 Q18 86 16 56 Q14 22 50 20Z" fill="url(#ss-plum)" stroke="#2a0650" strokeWidth="1.5" />
+    <path d="M50 24 Q44 54 50 86" stroke="#3d0b6e" strokeWidth="2" fill="none" opacity=".55" />
+    <path d="M50 22 Q52 12 58 8" stroke="#5a3a10" strokeWidth="3.5" fill="none" strokeLinecap="round" />
+    <path d="M56 12 Q72 4 82 14 Q70 22 56 12Z" fill="url(#ss-leaf)" />
+    <Gloss d="M26 42 Q32 28 44 26 Q34 36 32 52Z" o={0.6} />
+  </g>
+);
+
+const Grapes = (
+  <g>
+    <path d="M50 18 Q52 10 60 6" stroke="#5a3a10" strokeWidth="3.5" fill="none" strokeLinecap="round" />
+    <path d="M52 14 Q34 4 22 14 Q36 24 52 14Z" fill="url(#ss-leaf)" />
+    {[[36, 30], [50, 28], [64, 30], [30, 44], [44, 44], [58, 44], [72, 44], [37, 58], [51, 58], [65, 58], [44, 72], [58, 72], [51, 85]].map(([x, y]) => (
+      <g key={`${x}${y}`}>
+        <circle cx={x} cy={y} r="9" fill="url(#ss-grape)" stroke="#22074f" strokeWidth="1" />
+        <circle cx={x - 3} cy={y - 3} r="2.4" fill="#fff" opacity=".65" />
+      </g>
+    ))}
+  </g>
+);
+
+const Watermelon = (
+  <g>
+    <path d="M8 40 Q50 104 92 40 Z" fill="url(#ss-melon-rind)" stroke="#0b4f1c" strokeWidth="1.5" />
+    <path d="M14 40 Q50 94 86 40 Z" fill="#e9ffd9" />
+    <path d="M18 40 Q50 88 82 40 Z" fill="url(#ss-melon)" />
+    {[[34, 50], [50, 54], [66, 50], [42, 64], [58, 64], [50, 74]].map(([x, y]) => <ellipse key={`${x}${y}`} cx={x} cy={y} rx="2.2" ry="3.4" fill="#2a0a0a" />)}
+    <path d="M18 40 L82 40" stroke="#fff" strokeWidth="2" opacity=".5" />
+    <Gloss d="M24 44 Q34 60 44 66 Q30 62 22 46Z" o={0.35} />
+  </g>
+);
+
+const Bell = (
+  <g>
+    <circle cx="50" cy="14" r="6" fill="url(#ss-gold)" stroke="url(#ss-gold-edge)" strokeWidth="2" />
+    <path d="M50 18 Q24 20 24 52 L22 70 Q14 74 16 80 L84 80 Q86 74 78 70 L76 52 Q76 20 50 18Z" fill="url(#ss-gold)" stroke="#7a4a00" strokeWidth="2" />
+    <path d="M18 76 L82 76" stroke="#b36e00" strokeWidth="3" />
+    <circle cx="50" cy="86" r="7" fill="url(#ss-gold)" stroke="#7a4a00" strokeWidth="2" />
+    <Gloss d="M34 30 Q40 24 48 24 Q38 32 36 62 L30 64 Q30 38 34 30Z" o={0.6} />
+  </g>
+);
+
+const Bar = (
+  <g>
+    {[0, 1, 2].map((i) => (
+      <g key={i} transform={`translate(0 ${i * 26})`}>
+        <rect x="10" y="14" width="80" height="22" rx="5" fill="url(#ss-gold)" stroke="#6b3e00" strokeWidth="1.5" />
+        <rect x="14" y="17" width="72" height="16" rx="3" fill="url(#ss-bar)" />
+        <text x="50" y="30.5" textAnchor="middle" fontFamily="Unbounded Variable, Arial Black, sans-serif" fontWeight="900" fontSize="13" fill="#ffd23f" letterSpacing="2">BAR</text>
+      </g>
+    ))}
+  </g>
+);
+
+const Seven = (
+  <g>
+    <path d="M18 14 H84 V28 Q60 52 52 88 H30 Q36 56 60 32 H18 Z" fill="url(#ss-gold-edge)" transform="translate(2 4)" />
+    <path d="M18 14 H84 V28 Q60 52 52 88 H30 Q36 56 60 32 H18 Z" fill="url(#ss-gold)" />
+    <path d="M23 19 H79 V27 Q56 50 48 83 H36 Q42 56 66 28 H23 Z" fill="url(#ss-red7)" />
+    <Gloss d="M24 20 H76 L74 23 H26Z" o={0.6} />
+    <Gloss d="M38 80 Q44 54 62 34 L66 32 Q48 54 42 80Z" o={0.35} />
+  </g>
+);
+
+const Wild = (
+  <g>
+    <rect x="6" y="18" width="88" height="66" rx="14" fill="url(#ss-gold-edge)" />
+    <rect x="6" y="14" width="88" height="66" rx="14" fill="url(#ss-gold)" />
+    <rect x="11" y="19" width="78" height="56" rx="10" fill="url(#ss-wild)" />
+    <path d="M14 22 H86 Q80 34 50 34 Q20 34 14 22Z" fill="#fff" opacity=".18" />
+    <text x="50" y="57" textAnchor="middle" fontFamily="Unbounded Variable, Arial Black, sans-serif" fontWeight="900" fontSize="24" fill="#3a1c02" transform="translate(1.5 2)">WILD</text>
+    <text x="50" y="57" textAnchor="middle" fontFamily="Unbounded Variable, Arial Black, sans-serif" fontWeight="900" fontSize="24" fill="url(#ss-gold)" stroke="#5a3300" strokeWidth="1">WILD</text>
+    {[[18, 26], [82, 26], [18, 68], [82, 68]].map(([x, y]) => <circle key={`${x}${y}`} cx={x} cy={y} r="2" fill="#ffe9a0" />)}
+  </g>
+);
+
+const Scatter = (
+  <g>
+    <circle cx="50" cy="50" r="44" fill="url(#ss-bonus-bg)" stroke="url(#ss-gold)" strokeWidth="5" />
+    {Array.from({ length: 12 }, (_, i) => (
+      <path key={i} d="M50 50 L47 10 L53 10Z" fill="#fff" opacity=".12" transform={`rotate(${i * 30} 50 50)`} />
+    ))}
+    <path d="M50 14l9.5 21.5 23.5 2.5-17.5 15.5 5 23-20.5-12-20.5 12 5-23-17.5-15.5 23.5-2.5z" fill="url(#ss-star)" stroke="#8a4a00" strokeWidth="1.5" />
+    <text x="50" y="58" textAnchor="middle" fontFamily="Unbounded Variable, Arial Black, sans-serif" fontWeight="900" fontSize="11" fill="#7a1a00">BONUS</text>
+    <Gloss d="M22 34 Q30 16 50 12 Q32 22 26 40Z" o={0.4} />
+  </g>
+);
 
 const art: Record<string, ReactNode> = {
-  heart_suit: <Suit d={HEART} a="#ff4f81" b="#a3163a" />,
-  diamond_suit: <Suit d={DIAMOND} a="#ff7a3d" b="#b3401a" />,
-  spade_suit: <Suit d={SPADE} a="#8a68ff" b="#3c21a8" />,
-  club_suit: <Suit d={CLUB} a="#3df0a2" b="#0c8a55" />,
-  dice: (
-    <g>
-      <rect x="16" y="20" width="64" height="64" rx="14" fill="#c4124c" transform="rotate(-10 48 52)" />
-      <rect x="16" y="16" width="64" height="64" rx="14" fill="#ff4f81" transform="rotate(-10 48 48)" />
-      <g fill="#fff" transform="rotate(-10 48 48)">{[[32, 32], [64, 32], [48, 48], [32, 64], [64, 64]].map(([x, y]) => <circle key={`${x}${y}`} cx={x} cy={y} r="6" />)}</g>
-    </g>
-  ),
-  chips: (
-    <g>
-      {[0, 1, 2].map((i) => (
-        <g key={i} transform={`translate(50 ${70 - i * 12})`}>
-          <ellipse rx="34" ry="13" cy="5" fill="#8f5510" /><ellipse rx="34" ry="13" fill={i === 2 ? "#ffce6b" : "#f09a2a"} />
-          <ellipse rx="34" ry="13" fill="none" stroke="#fff" strokeWidth="5" strokeDasharray="9 9" />
-          <ellipse rx="20" ry="7" fill={i === 2 ? "#ffe39a" : "#ffc46b"} />
-        </g>
-      ))}
-    </g>
-  ),
-  cards: (
-    <g>
-      <rect x="16" y="22" width="44" height="62" rx="7" fill="#fffaf0" transform="rotate(-14 38 53)" stroke="#d9cbb0" />
-      <rect x="40" y="16" width="44" height="62" rx="7" fill="#fffaf0" transform="rotate(10 62 47)" stroke="#d9cbb0" />
-      <text x="63" y="58" textAnchor="middle" fontFamily="Unbounded Variable" fontWeight="900" fontSize="30" fill="#e0234f" transform="rotate(10 62 47)">A</text>
-    </g>
-  ),
-  crown: (
-    <g>
-      <path d="M14 74 10 30 32 48 50 18 68 48 90 30 86 74Z" fill="#b8730f" transform="translate(0 4)" />
-      <path d="M14 74 10 30 32 48 50 18 68 48 90 30 86 74Z" fill="#ffce6b" />
-      <path d="M14 74 10 30 32 48 50 18 50 74Z" fill="#fff" opacity=".2" />
-      <rect x="14" y="70" width="72" height="12" rx="4" fill="#f09a2a" />
-      <circle cx="50" cy="56" r="7" fill="#ff4f81" /><circle cx="30" cy="62" r="5" fill="#5ff0ff" /><circle cx="70" cy="62" r="5" fill="#5ff0ff" />
-    </g>
-  ),
-  gem: (
-    <g transform="translate(50 52) scale(1.25)">
-      <path d="M-20-24H20L34-6 0 34-34-6Z" fill="#22c9e8" />
-      <path d="M-20-24-34-6H-14Z" fill="#8dfff0" /><path d="M-20-24H20L14-6H-14Z" fill="#8dfff0" opacity=".85" />
-      <path d="M-14-6H14L0 34Z" fill="#22c9e8" /><path d="M14-6H34L0 34Z" fill="#0a6fc2" /><path d="M20-24 34-6H14Z" fill="#0a6fc2" opacity=".75" />
-      <path d="M-16-21-10-21-16-9-22-9Z" fill="#fff" opacity=".85" />
-    </g>
-  ),
-  wild: (
-    <g>
-      <rect x="8" y="18" width="84" height="64" rx="16" fill="#4a1f86" />
-      <rect x="8" y="14" width="84" height="64" rx="16" fill="#8a68ff" />
-      <text x="50" y="62" textAnchor="middle" fontFamily="Unbounded Variable" fontWeight="900" fontSize="34" fill="#ffe39a" stroke="#7a3f05" strokeWidth="2">WILD</text>
-    </g>
-  ),
-  scatter: (
-    <g>
-      <path d="M50 6l11 25 27 3-20 18 6 27-24-14-24 14 6-27-20-18 27-3z" fill="#b8730f" transform="translate(0 4)" />
-      <path d="M50 6l11 25 27 3-20 18 6 27-24-14-24 14 6-27-20-18 27-3z" fill="#ffce6b" />
-      <text x="50" y="62" textAnchor="middle" fontFamily="Unbounded Variable" fontWeight="900" fontSize="20" fill="#3a1c02">FS</text>
-    </g>
-  ),
+  diamond_suit: Lemon,
+  club_suit: Plum,
+  spade_suit: Orange,
+  heart_suit: Cherry,
+  dice: Grapes,
+  chips: Watermelon,
+  cards: Bell,
+  crown: Bar,
+  gem: Seven,
+  wild: Wild,
+  scatter: Scatter,
+};
+
+/** Display names of the symbols (same ids as in the game's table). */
+export const SLOT_SYMBOL_NAMES: Record<string, string> = {
+  diamond_suit: "Лимон",
+  club_suit: "Слива",
+  spade_suit: "Апельсин",
+  heart_suit: "Вишня",
+  dice: "Виноград",
+  chips: "Арбуз",
+  cards: "Колокол",
+  crown: "BAR",
+  gem: "Семёрка",
+  wild: "Wild",
+  scatter: "Бонус",
 };
 
 export function SlotSymbol({ id, size = 48 }: { id: string; size?: number }) {
   return (
-    <svg viewBox="0 0 100 100" width={size} height={size} aria-label={id} className="drop-shadow-[0_3px_4px_rgba(0,0,0,.45)]">
-      {art[id] ?? art.gem}
+    <svg viewBox="0 0 100 100" width={size} height={size} aria-label={SLOT_SYMBOL_NAMES[id] ?? id} className="drop-shadow-[0_3px_4px_rgba(0,0,0,.45)]">
+      {defs}
+      {art[id] ?? Seven}
     </svg>
   );
 }

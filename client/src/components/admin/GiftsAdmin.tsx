@@ -237,36 +237,57 @@ function CasesCard() {
             <Input placeholder="URL картинки (необязательно)" value={edit.imageUrl ?? ""} onChange={(e) => setEdit({ ...edit, imageUrl: e.target.value })} />
             <div className="flex items-center gap-2 text-sm"><Switch checked={edit.isActive} onCheckedChange={(v) => setEdit({ ...edit, isActive: v })} /> Активен</div>
 
-            <div className="text-xs text-muted-foreground">Дропы (вес = относительная вероятность)</div>
-            {edit.items.map((it, idx) => (
-              <div key={idx} className="flex items-center gap-1.5">
-                <select
-                  className="h-8 rounded-md bg-background border border-border text-xs px-1"
-                  value={it.kind === "stars" ? "__stars" : it.collectionId ?? ""}
-                  onChange={(e) => e.target.value === "__stars"
-                    ? setItem(idx, { kind: "stars", collectionId: null, starsAmount: it.starsAmount ?? 10 })
-                    : setItem(idx, { kind: "gift", collectionId: e.target.value, starsAmount: null })}
-                >
-                  <option value="__stars">★ Звёзды</option>
-                  {collections.map((c) => <option key={c.id} value={c.id}>{c.name}{c.isActive ? ` (${c.priceStars}★)` : " (выкл)"}</option>)}
-                </select>
-                {it.kind === "stars" && (
-                  <Input className="h-8 w-20 text-xs" type="number" placeholder="★" value={it.starsAmount ?? ""} onChange={(e) => setItem(idx, { starsAmount: Number(e.target.value) })} />
-                )}
-                <Input className="h-8 w-16 text-xs" type="number" placeholder="вес" value={it.weight} onChange={(e) => setItem(idx, { weight: Number(e.target.value) })} />
-                <span className="text-[10px] text-muted-foreground w-12 text-right">
-                  {(() => { const t = edit.items.reduce((s, i) => s + (i.weight || 0), 0); return t > 0 ? `${((it.weight / t) * 100).toFixed(1)}%` : "—"; })()}
-                </span>
-                <button onClick={() => setEdit({ ...edit, items: edit.items.filter((_, i) => i !== idx) })}><Trash2 className="w-3.5 h-3.5 text-muted-foreground" /></button>
-              </div>
-            ))}
-            <Button size="sm" variant="outline" onClick={() => setEdit({ ...edit, items: [...edit.items, { kind: "stars", starsAmount: 10, collectionId: null, weight: 10 }] })}>
-              <Plus className="w-4 h-4 mr-1" /> Дроп
-            </Button>
+            <div className="text-xs text-muted-foreground">Дропы: звёзды или NFT (вес = относительная вероятность)</div>
+            {edit.items.map((it, idx) => {
+              const total = edit.items.reduce((s, i) => s + (i.weight || 0), 0);
+              const col = it.kind === "gift" ? collections.find((c) => c.id === it.collectionId) : undefined;
+              const willDrop = it.kind === "stars" || (!!col && col.isActive && col.priceStars > 0);
+              return (
+                <div key={idx} className={`rounded-md border p-1.5 space-y-1 ${willDrop ? "border-border" : "border-amber-500/60"}`}>
+                  <div className="flex items-center gap-1.5">
+                    <div className="w-8 h-8 shrink-0 rounded bg-muted flex items-center justify-center overflow-hidden">
+                      {it.kind === "stars" ? <span className="text-yellow-400">★</span> : <GiftImage src={col?.imageUrl ?? null} alt={col?.name ?? "NFT"} className="w-8 h-8" />}
+                    </div>
+                    {it.kind === "stars" ? (
+                      <Input className="h-8 flex-1 text-xs" type="number" placeholder="Сколько ★" value={it.starsAmount ?? ""} onChange={(e) => setItem(idx, { starsAmount: Number(e.target.value) })} />
+                    ) : (
+                      <select
+                        className="h-8 flex-1 min-w-0 rounded-md bg-background border border-border text-xs px-1"
+                        value={it.collectionId ?? ""}
+                        onChange={(e) => setItem(idx, { collectionId: e.target.value || null })}
+                        data-testid={`select-case-nft-${idx}`}
+                      >
+                        <option value="">— выберите NFT —</option>
+                        {collections.map((c) => <option key={c.id} value={c.id}>{c.name} · {c.priceStars > 0 ? `${c.priceStars}★` : "без цены"}{c.isActive ? "" : " · выкл"}</option>)}
+                      </select>
+                    )}
+                    <Input className="h-8 w-16 text-xs" type="number" placeholder="вес" value={it.weight} onChange={(e) => setItem(idx, { weight: Number(e.target.value) })} />
+                    <span className="text-[10px] text-muted-foreground w-11 text-right">{total > 0 ? `${((it.weight / total) * 100).toFixed(1)}%` : "—"}</span>
+                    <button onClick={() => setEdit({ ...edit, items: edit.items.filter((_, i) => i !== idx) })}><Trash2 className="w-3.5 h-3.5 text-muted-foreground" /></button>
+                  </div>
+                  {!willDrop && (
+                    <div className="text-[10px] text-amber-400">
+                      {!col ? "Выберите NFT." : "Это NFT не выпадет: включите его и задайте цену в разделе «NFT-подарки» выше."}
+                    </div>
+                  )}
+                  {col && willDrop && (
+                    <div className="text-[10px] text-muted-foreground">Цена {col.priceStars}★ · на складе {col.houseStock} шт. (выигрыш попадает в инвентарь игрока)</div>
+                  )}
+                </div>
+              );
+            })}
+            <div className="grid grid-cols-2 gap-2">
+              <Button size="sm" variant="outline" onClick={() => setEdit({ ...edit, items: [...edit.items, { kind: "stars", starsAmount: 10, collectionId: null, weight: 10 }] })} data-testid="button-case-add-stars">
+                <Plus className="w-4 h-4 mr-1" /> Звёзды
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => setEdit({ ...edit, items: [...edit.items, { kind: "gift", starsAmount: null, collectionId: collections.find((c) => c.isActive && c.priceStars > 0)?.id ?? null, weight: 1 }] })} data-testid="button-case-add-nft">
+                <Plus className="w-4 h-4 mr-1" /> NFT
+              </Button>
+            </div>
             <div className={`text-xs ${editRtp > 100 ? "text-red-400" : "text-muted-foreground"}`}>
               Ожидаемый возврат игроку: <b>{editRtp.toFixed(1)}%</b>{editRtp > 100 ? " — кейс убыточен для проекта" : ""}
             </div>
-            <Button className="w-full" disabled={!edit.name.trim() || !(edit.priceStars > 0) || edit.items.length === 0 || save.isPending} onClick={() => save.mutate(edit)}>
+            <Button className="w-full" disabled={!edit.name.trim() || !(edit.priceStars > 0) || edit.items.length === 0 || edit.items.some((i) => i.kind === "gift" && !i.collectionId) || save.isPending} onClick={() => save.mutate(edit)}>
               Сохранить
             </Button>
           </div>

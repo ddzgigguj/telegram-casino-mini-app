@@ -86,6 +86,7 @@ export function CrashGame({ balance, onBalanceChange, onBack }: CrashGameProps) 
   const phaseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const countdownIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const pollBusyRef = useRef(false);
 
   useEffect(() => { hasBetRef.current = hasBet; }, [hasBet]);
   useEffect(() => { queuedRef.current = queued; }, [queued]);
@@ -150,7 +151,8 @@ export function CrashGame({ balance, onBalanceChange, onBack }: CrashGameProps) 
   }, [hapticFeedback, refreshUser, stopPolling]);
 
   const handleCrash = useCallback((finalCrashPoint: number) => {
-    if (phaseRef.current === "crashed") return;
+    // only a rocket that is in the air can explode (late answers from a finished round are ignored)
+    if (phaseRef.current !== "running") return;
     clearAllTimers();
     stopEngine();
     phaseRef.current = "crashed";
@@ -172,11 +174,14 @@ export function CrashGame({ balance, onBalanceChange, onBack }: CrashGameProps) 
 
   const pollStatus = useCallback(async () => {
     const gameId = gameIdRef.current;
-    if (!gameId || hasCashedOutRef.current) return;
+    if (!gameId || hasCashedOutRef.current || pollBusyRef.current) return;
+    pollBusyRef.current = true;
     try {
       const res = await fetch(`/api/games/crash/${gameId}/status`);
       if (!res.ok) return;
       const data = await res.json();
+      // the round may have ended while the request was on its way
+      if (gameIdRef.current !== gameId || phaseRef.current !== "running") return;
       if (data.cashedOut && !hasCashedOutRef.current) {
         markCashedOut(Number(data.cashoutAt ?? data.multiplier), Number(data.payout ?? 0), data.crashPoint, data.newBalance);
       } else if (data.crashed && typeof data.crashPoint === "number") {
@@ -184,6 +189,8 @@ export function CrashGame({ balance, onBalanceChange, onBack }: CrashGameProps) 
       }
     } catch {
       /* network hiccup: the next poll retries */
+    } finally {
+      pollBusyRef.current = false;
     }
   }, [markCashedOut]);
 
@@ -302,6 +309,7 @@ export function CrashGame({ balance, onBalanceChange, onBack }: CrashGameProps) 
     try {
       const res = await apiRequest("POST", "/api/games/crash/cashout", { gameId });
       const data = await res.json();
+      if (gameIdRef.current !== gameId) return;
       if (data.success) markCashedOut(Number(data.multiplier), Number(data.payout), data.crashPoint, data.newBalance);
       else if (data.crashed) handleCrashRef.current(data.crashPoint);
     } catch (error) {
@@ -387,7 +395,7 @@ export function CrashGame({ balance, onBalanceChange, onBack }: CrashGameProps) 
 
       // Smoke trail behind the rocket
       if (flying) {
-        const tx = x - Math.cos(angle) * 62, ty = y - Math.sin(angle) * 62;
+        const tx = x - Math.cos(angle) * 78, ty = y - Math.sin(angle) * 78 + 14;
         for (let i = 0; i < 2; i++) {
           particlesRef.current.push({ x: tx, y: ty, vx: -2.2 - Math.random() * 1.5, vy: 0.6 + Math.random() * 0.8, life: 0, max: 50 + Math.random() * 25, size: 7 + Math.random() * 6, color: "#e9ecf5", smoke: true });
         }
@@ -450,6 +458,7 @@ export function CrashGame({ balance, onBalanceChange, onBack }: CrashGameProps) 
 
   return (
     <div className="h-screen flex flex-col overflow-hidden bg-[#0f0821]" data-testid="page-crash-game">
+      <style>{"@keyframes rk-shake{0%,100%{transform:translate(0,0)}25%{transform:translate(.6px,-.8px)}50%{transform:translate(-.6px,.6px)}75%{transform:translate(.4px,.8px)}}.rk-shake{animation:rk-shake .12s linear infinite}@keyframes rk-idle{0%,100%{transform:rotate(0)}50%{transform:rotate(-2deg)}}.rk-idle{animation:rk-idle 2.4s ease-in-out infinite}"}</style>
       <GameHeader title="Ракета" balance={balance} onBack={onBack} gameType="crash" schemaGameType="crash" />
 
       {/* Top bar: sound, history, fairness, rules */}
@@ -495,7 +504,7 @@ export function CrashGame({ balance, onBalanceChange, onBack }: CrashGameProps) 
 
         {/* Rocket with its pilot */}
         <div ref={rocketRef} className="absolute left-0 top-0 pointer-events-none" style={{ willChange: "transform" }}>
-          <RocketRider flame={phase === "running"} />
+          <div className={phase === "running" ? "rk-shake" : "rk-idle"}><RocketRider flame={phase === "running"} /></div>
         </div>
 
         {/* Multiplier */}
@@ -671,38 +680,128 @@ export function CrashGame({ balance, onBalanceChange, onBack }: CrashGameProps) 
   );
 }
 
-/** Original pilot: a small astronaut fox riding a yellow rocket. */
+/** Original pilot: an astronaut fox riding a detailed rocket (all vector, animated with SMIL). */
 function RocketRider({ flame }: { flame: boolean }) {
   return (
-    <svg width="150" height="96" viewBox="0 0 150 96" style={{ overflow: "visible" }}>
+    <svg width="168" height="104" viewBox="-14 0 168 104" style={{ overflow: "visible" }}>
+      <defs>
+        <linearGradient id="rk-body" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#ffffff" /><stop offset=".45" stopColor="#eae4fb" /><stop offset=".75" stopColor="#b9acd9" /><stop offset="1" stopColor="#7f6fae" />
+        </linearGradient>
+        <linearGradient id="rk-nose" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#ff7a93" /><stop offset=".5" stopColor="#e0335f" /><stop offset="1" stopColor="#8e1037" />
+        </linearGradient>
+        <linearGradient id="rk-fin" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#ff6d8a" /><stop offset="1" stopColor="#9b123d" />
+        </linearGradient>
+        <linearGradient id="rk-band" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#ffe08a" /><stop offset="1" stopColor="#d98a12" />
+        </linearGradient>
+        <linearGradient id="rk-nozzle" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#9aa0b8" /><stop offset=".5" stopColor="#4a4f66" /><stop offset="1" stopColor="#23263a" />
+        </linearGradient>
+        <radialGradient id="rk-glass" cx=".35" cy=".35" r=".8">
+          <stop offset="0" stopColor="#d9f2ff" /><stop offset=".5" stopColor="#5fb4ff" /><stop offset="1" stopColor="#1d3f8f" />
+        </radialGradient>
+        <radialGradient id="rk-helmet" cx=".35" cy=".3" r=".8">
+          <stop offset="0" stopColor="rgba(255,255,255,.55)" /><stop offset=".6" stopColor="rgba(170,215,255,.18)" /><stop offset="1" stopColor="rgba(120,170,255,.35)" />
+        </radialGradient>
+        <radialGradient id="rk-glow" cx=".5" cy=".5" r=".5">
+          <stop offset="0" stopColor="rgba(255,190,80,.85)" /><stop offset=".5" stopColor="rgba(255,120,40,.35)" /><stop offset="1" stopColor="rgba(255,80,20,0)" />
+        </radialGradient>
+        <linearGradient id="rk-flame" x1="1" y1="0" x2="0" y2="0">
+          <stop offset="0" stopColor="#fff8d0" /><stop offset=".25" stopColor="#ffd34d" /><stop offset=".6" stopColor="#ff7a1a" /><stop offset="1" stopColor="rgba(255,60,30,0)" />
+        </linearGradient>
+        <linearGradient id="rk-fur" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#ffa25a" /><stop offset="1" stopColor="#e9671e" />
+        </linearGradient>
+      </defs>
+
+      {/* engine flame: glow, outer and inner tongues, flickering */}
       {flame && (
         <g>
-          <path d="M22 60 Q-6 66 22 72 Z" fill="#ffb020"><animate attributeName="d" values="M22 60 Q-6 66 22 72 Z;M22 60 Q-16 66 22 72 Z;M22 60 Q-6 66 22 72 Z" dur="0.18s" repeatCount="indefinite" /></path>
-          <path d="M22 62 Q6 66 22 70 Z" fill="#fff3b0" />
+          <ellipse cx="6" cy="68" rx="30" ry="18" fill="url(#rk-glow)">
+            <animate attributeName="rx" values="28;34;27;32;28" dur="0.35s" repeatCount="indefinite" />
+          </ellipse>
+          <path fill="url(#rk-flame)" d="M20 58 Q-8 60 -30 68 Q-8 76 20 78 Z">
+            <animate attributeName="d" dur="0.22s" repeatCount="indefinite"
+              values="M20 58 Q-8 60 -30 68 Q-8 76 20 78 Z;M20 58 Q-12 58 -42 68 Q-12 78 20 78 Z;M20 58 Q-6 61 -26 68 Q-6 75 20 78 Z;M20 58 Q-8 60 -30 68 Q-8 76 20 78 Z" />
+          </path>
+          <path fill="#fff3b0" d="M20 62 Q4 63 -8 68 Q4 73 20 74 Z">
+            <animate attributeName="d" dur="0.16s" repeatCount="indefinite"
+              values="M20 62 Q4 63 -8 68 Q4 73 20 74 Z;M20 62 Q2 62 -14 68 Q2 74 20 74 Z;M20 62 Q4 63 -8 68 Q4 73 20 74 Z" />
+          </path>
+          <path fill="#ffffff" opacity=".9" d="M20 65 Q12 66 6 68 Q12 70 20 71 Z" />
         </g>
       )}
-      {/* rocket */}
-      <path d="M30 56 L18 44 L22 60 Z" fill="#e0335f" />
-      <path d="M30 76 L18 88 L22 72 Z" fill="#a3163a" />
-      <rect x="22" y="56" width="92" height="20" rx="10" fill="#f6f1ff" /><rect x="22" y="69" width="92" height="7" rx="3.5" fill="#c9bbe8" />
-      <rect x="40" y="56" width="6" height="20" fill="#f6b53f" />
-      <path d="M110 56 Q142 66 110 76 Z" fill="#f6b53f" />
-      <rect x="24" y="58" width="8" height="16" rx="2" fill="#33235a" />
-      <circle cx="96" cy="66" r="6" fill="#33235a" />
-      <circle cx="96" cy="66" r="3.5" fill="#7fc8ff" />
-      {/* pilot: fox in a space helmet */}
-      <path d="M52 56 Q50 40 62 34 L78 34 Q90 40 88 56 Z" fill="#ff8a3d" />
-      <path d="M60 56 Q62 46 70 46 Q78 46 80 56 Z" fill="#fff" />
-      <circle cx="70" cy="26" r="17" fill="rgba(160,210,255,.25)" stroke="#dfe9ff" strokeWidth="2.5" />
-      <path d="M58 20 L60 8 L67 17 Z" fill="#ff8a3d" />
-      <path d="M82 20 L80 8 L73 17 Z" fill="#ff8a3d" />
-      <ellipse cx="70" cy="27" rx="11" ry="10" fill="#ff8a3d" />
-      <path d="M62 30 Q70 40 78 30 Q74 34 70 34 Q66 34 62 30Z" fill="#fff" />
-      <circle cx="66" cy="25" r="1.8" fill="#1b1b2b" />
-      <circle cx="74" cy="25" r="1.8" fill="#1b1b2b" />
-      <circle cx="70" cy="31" r="1.6" fill="#1b1b2b" />
-      <path d="M58 14 Q64 10 68 14" stroke="#fff" strokeWidth="2" fill="none" opacity=".6" />
-      <path d="M86 50 Q100 44 104 54" stroke="#ff8a3d" strokeWidth="6" strokeLinecap="round" fill="none" />
+
+      {/* back fin (behind the body) */}
+      <path d="M36 58 L22 40 Q20 37 24 38 L46 56 Z" fill="#8e1037" />
+
+      {/* nozzle */}
+      <path d="M18 60 L26 57 L26 79 L18 76 Z" fill="url(#rk-nozzle)" />
+      <rect x="16" y="59" width="4" height="18" rx="1.5" fill="#2b2e44" />
+
+      {/* body */}
+      <path d="M26 56 L112 56 Q140 58 152 68 Q140 78 112 80 L26 80 Q22 68 26 56 Z" fill="url(#rk-body)" stroke="#5b4b8a" strokeWidth="1" />
+      {/* nose cone */}
+      <path d="M112 56 Q140 58 152 68 Q140 78 112 80 Q116 68 112 56 Z" fill="url(#rk-nose)" />
+      <path d="M118 59 Q138 62 146 67" stroke="#ffc2cf" strokeWidth="2" fill="none" opacity=".7" strokeLinecap="round" />
+      {/* gold bands */}
+      <path d="M40 56 L48 56 Q46 68 48 80 L40 80 Q38 68 40 56 Z" fill="url(#rk-band)" />
+      <path d="M106 56 L112 56 Q116 68 112 80 L106 80 Q109 68 106 56 Z" fill="url(#rk-band)" />
+      {/* panel lines and rivets */}
+      <path d="M60 56 Q58 68 60 80 M86 56 Q84 68 86 80" stroke="#a597cc" strokeWidth=".9" fill="none" />
+      {[64, 72, 92, 100].map((x) => [59, 77].map((y) => <circle key={`${x}-${y}`} cx={x} cy={y} r=".9" fill="#8d7fbf" />))}
+      {/* highlight along the top */}
+      <path d="M30 59.5 L110 59.5" stroke="#fff" strokeWidth="2.2" opacity=".85" strokeLinecap="round" />
+      {/* porthole */}
+      <circle cx="97" cy="68" r="7.5" fill="#d8b44a" />
+      <circle cx="97" cy="68" r="5.6" fill="url(#rk-glass)" />
+      <path d="M94 65.5 Q96 63.6 99 64.2" stroke="#fff" strokeWidth="1.4" fill="none" strokeLinecap="round" />
+      {/* side fin (in front) */}
+      <path d="M34 78 L18 98 Q16 102 21 100 L50 80 Z" fill="url(#rk-fin)" stroke="#6d0c2a" strokeWidth=".8" />
+      <path d="M36 80 L24 95" stroke="#ffb3c4" strokeWidth="1.2" opacity=".7" />
+      {/* exhaust ports */}
+      <rect x="28" y="60" width="7" height="16" rx="2" fill="#33235a" />
+      <rect x="29.5" y="62" width="4" height="12" rx="1.5" fill="#4d3a80" />
+
+      {/* pilot: fox astronaut sitting on the rocket */}
+      <g>
+        <animateTransform attributeName="transform" type="translate" values="0 0;0 -1.2;0 0" dur="0.9s" repeatCount="indefinite" />
+        {/* scarf fluttering behind */}
+        <path fill="#3df0a2" d="M60 44 Q48 42 38 46 Q46 48 40 52 Q52 50 62 48 Z">
+          <animate attributeName="d" dur="0.5s" repeatCount="indefinite"
+            values="M60 44 Q48 42 38 46 Q46 48 40 52 Q52 50 62 48 Z;M60 44 Q46 46 34 42 Q44 47 36 54 Q52 52 62 48 Z;M60 44 Q48 42 38 46 Q46 48 40 52 Q52 50 62 48 Z" />
+        </path>
+        {/* suit */}
+        <path d="M54 57 Q52 42 63 37 L79 37 Q90 42 88 57 Z" fill="#f2f4ff" stroke="#9ea6c8" strokeWidth="1" />
+        <path d="M60 57 Q61 47 71 46 Q81 47 82 57 Z" fill="#dfe4f7" />
+        <rect x="66" y="47" width="10" height="6" rx="1.5" fill="#33235a" />
+        <circle cx="69" cy="50" r="1.2" fill="#3df0a2" /><circle cx="73" cy="50" r="1.2" fill="#ff6b8a" />
+        <path d="M58 45 Q64 44 62 40" stroke="#3df0a2" strokeWidth="3" fill="none" strokeLinecap="round" />
+        {/* arm pointing forward */}
+        <path d="M84 47 Q98 42 104 52" stroke="#f2f4ff" strokeWidth="6.5" strokeLinecap="round" fill="none" />
+        <circle cx="104.5" cy="52.5" r="3.6" fill="#ff8a3d" />
+        {/* head */}
+        <path d="M58 21 L59 6 L68 16 Z" fill="url(#rk-fur)" /><path d="M60.5 17 L61 10 L65 15 Z" fill="#ffd9c2" />
+        <path d="M84 21 L83 6 L74 16 Z" fill="url(#rk-fur)" /><path d="M81.5 17 L81 10 L77 15 Z" fill="#ffd9c2" />
+        <ellipse cx="71" cy="27" rx="12" ry="11" fill="url(#rk-fur)" />
+        <path d="M62 30 Q71 42 80 30 Q76 35 71 35 Q66 35 62 30Z" fill="#fff" />
+        <ellipse cx="66.5" cy="25.5" rx="1.9" ry="2.3" fill="#1b1b2b"><animate attributeName="ry" values="2.3;2.3;.3;2.3" keyTimes="0;.92;.96;1" dur="3.2s" repeatCount="indefinite" /></ellipse>
+        <ellipse cx="75.5" cy="25.5" rx="1.9" ry="2.3" fill="#1b1b2b"><animate attributeName="ry" values="2.3;2.3;.3;2.3" keyTimes="0;.92;.96;1" dur="3.2s" repeatCount="indefinite" /></ellipse>
+        <circle cx="67.1" cy="24.7" r=".6" fill="#fff" /><circle cx="76.1" cy="24.7" r=".6" fill="#fff" />
+        <ellipse cx="71" cy="31.2" rx="1.8" ry="1.3" fill="#1b1b2b" />
+        <path d="M68.5 33.5 Q71 35.5 73.5 33.5" stroke="#1b1b2b" strokeWidth=".9" fill="none" strokeLinecap="round" />
+        <circle cx="62.5" cy="30" r="1.8" fill="#ff7a93" opacity=".55" /><circle cx="79.5" cy="30" r="1.8" fill="#ff7a93" opacity=".55" />
+        {/* helmet glass with a moving glint */}
+        <circle cx="71" cy="25" r="19" fill="url(#rk-helmet)" stroke="#e6eeff" strokeWidth="2.6" />
+        <path d="M57 18 Q62 9 72 8" stroke="#fff" strokeWidth="2.6" fill="none" strokeLinecap="round" opacity=".8">
+          <animate attributeName="opacity" values=".8;.4;.8" dur="2.4s" repeatCount="indefinite" />
+        </path>
+        <circle cx="84" cy="15" r="1.6" fill="#fff" opacity=".8" />
+        <rect x="60" y="41" width="22" height="4" rx="2" fill="#c9cfe6" />
+      </g>
     </svg>
   );
 }
