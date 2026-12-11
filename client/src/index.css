@@ -12,50 +12,50 @@
   --elevate-2: rgba(255,255,255, .12);
   
   /* Pure black casino theme */
-  --background: 0 0% 4%;
-  --foreground: 0 0% 98%;
-  --border: 0 0% 15%;
+  --background: 228 45% 7%;
+  --foreground: 220 30% 97%;
+  --border: 226 32% 18%;
   
-  --card: 0 0% 8%;
-  --card-foreground: 0 0% 98%;
-  --card-border: 0 0% 14%;
+  --card: 227 40% 11%;
+  --card-foreground: 220 30% 97%;
+  --card-border: 226 34% 18%;
   
-  --sidebar: 0 0% 6%;
+  --sidebar: 228 42% 9%;
   --sidebar-foreground: 0 0% 98%;
   --sidebar-border: 0 0% 12%;
-  --sidebar-primary: 142 70% 45%;
+  --sidebar-primary: 43 96% 56%;
   --sidebar-primary-foreground: 0 0% 100%;
-  --sidebar-accent: 0 0% 14%;
+  --sidebar-accent: 226 35% 16%;
   --sidebar-accent-foreground: 0 0% 90%;
-  --sidebar-ring: 142 70% 45%;
+  --sidebar-ring: 43 96% 56%;
   
-  --popover: 0 0% 10%;
+  --popover: 227 40% 12%;
   --popover-foreground: 0 0% 98%;
-  --popover-border: 0 0% 16%;
+  --popover-border: 226 34% 20%;
   
   /* Primary - Electric Green for wins/actions */
-  --primary: 142 70% 45%;
-  --primary-foreground: 0 0% 100%;
+  --primary: 43 96% 56%;
+  --primary-foreground: 228 50% 10%;
   
   /* Secondary - Subtle dark */
-  --secondary: 0 0% 14%;
-  --secondary-foreground: 0 0% 85%;
+  --secondary: 226 36% 16%;
+  --secondary-foreground: 220 25% 88%;
   
-  --muted: 0 0% 12%;
-  --muted-foreground: 0 0% 55%;
+  --muted: 226 36% 14%;
+  --muted-foreground: 224 18% 62%;
   
-  --accent: 0 0% 14%;
+  --accent: 250 60% 22%;
   --accent-foreground: 0 0% 90%;
   
   /* Destructive - Bright red for losses/danger */
   --destructive: 0 72% 50%;
   --destructive-foreground: 0 0% 100%;
   
-  --input: 0 0% 20%;
-  --ring: 142 70% 45%;
+  --input: 226 30% 22%;
+  --ring: 43 96% 56%;
   
   /* Chart colors for game stats */
-  --chart-1: 142 70% 45%;
+  --chart-1: 43 96% 56%;
   --chart-2: 217 91% 60%;
   --chart-3: 280 65% 60%;
   --chart-4: 38 92% 50%;
@@ -68,7 +68,7 @@
   --gold: 45 93% 47%;
   
   /* Typography */
-  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Roboto, sans-serif;
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Roboto, sans-serif;
   --font-serif: Georgia, serif;
   --font-mono: 'SF Mono', 'Fira Code', monospace;
   
@@ -110,8 +110,8 @@
   --destructive-border: hsl(from hsl(var(--destructive)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
 }
 
-/* Light mode - for Telegram light theme */
-.light {
+/* Light mode (not used: the app keeps its own dark theme) */
+.light-unused {
   --button-outline: rgba(0,0,0, .10);
   --badge-outline: rgba(0,0,0, .05);
   --opaque-button-border-intensity: -8;
@@ -414,3 +414,27 @@
     display: none;
   }
 }
+
+/* ============ Stars & Gifts theme helpers ============ */
+body {
+  background:
+    radial-gradient(1200px 500px at 50% -200px, hsl(250 70% 30% / 0.35), transparent 70%),
+    hsl(var(--background));
+  background-attachment: fixed;
+}
+.gold-text { color: hsl(43 96% 56%); }
+.gold-btn {
+  background: linear-gradient(180deg, hsl(45 100% 62%), hsl(38 95% 50%));
+  color: hsl(228 50% 10%);
+  box-shadow: 0 6px 20px -6px hsl(43 96% 56% / 0.6), inset 0 1px 0 hsl(50 100% 80% / 0.6);
+}
+.gold-btn:disabled { filter: grayscale(0.6) brightness(0.7); box-shadow: none; }
+.panel {
+  background: linear-gradient(180deg, hsl(227 40% 13%), hsl(228 42% 10%));
+  border: 1px solid hsl(226 34% 19%);
+  border-radius: 1rem;
+}
+.panel-soft { background: hsl(227 40% 12% / 0.7); border: 1px solid hsl(226 34% 18%); border-radius: 0.875rem; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { scrollbar-width: none; }
+.safe-bottom { padding-bottom: max(env(safe-area-inset-bottom), 0.5rem); }

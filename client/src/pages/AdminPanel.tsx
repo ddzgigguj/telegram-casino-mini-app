@@ -13,6 +13,7 @@ import { useTelegram } from "@/components/TelegramProvider";
 import { useLanguage } from "@/components/LanguageProvider";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { GiftsAdmin } from "@/components/admin/GiftsAdmin";
 
 interface PendingDeposit {
   id: string;
@@ -153,7 +154,7 @@ export default function AdminPanel({ onBack }: AdminPanelProps) {
   const [newPromoCode, setNewPromoCode] = useState("");
   const [newPromoBonus, setNewPromoBonus] = useState("");
   const [newPromoMaxUses, setNewPromoMaxUses] = useState("");
-  const [newPromoRewardType, setNewPromoRewardType] = useState<"usd" | "stars">("usd");
+  const [newPromoRewardType, setNewPromoRewardType] = useState<"usd" | "stars">("stars");
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
   const [newRaffleName, setNewRaffleName] = useState("");
   const [newRaffleNameRu, setNewRaffleNameRu] = useState("");
@@ -497,7 +498,7 @@ export default function AdminPanel({ onBack }: AdminPanelProps) {
       setNewPromoCode("");
       setNewPromoBonus("");
       setNewPromoMaxUses("");
-      setNewPromoRewardType("usd");
+      setNewPromoRewardType("stars");
       toast({ title: t("success"), description: t("promoCodeCreated") });
     },
     onError: (error: any) => {
@@ -992,7 +993,7 @@ export default function AdminPanel({ onBack }: AdminPanelProps) {
         </div>
 
         <Tabs defaultValue="users">
-          <TabsList className="grid w-full grid-cols-6">
+          <TabsList className="grid w-full grid-cols-7">
             <TabsTrigger value="users" data-testid="tab-users">
               <Users className="w-4 h-4" />
             </TabsTrigger>
@@ -1008,10 +1009,17 @@ export default function AdminPanel({ onBack }: AdminPanelProps) {
             <TabsTrigger value="promo" data-testid="tab-promo">
               <Ticket className="w-4 h-4" />
             </TabsTrigger>
+            <TabsTrigger value="gifts" data-testid="tab-gifts">
+              <Gift className="w-4 h-4" />
+            </TabsTrigger>
             <TabsTrigger value="settings" data-testid="tab-settings">
               <Settings className="w-4 h-4" />
             </TabsTrigger>
           </TabsList>
+
+          <TabsContent value="gifts">
+            <GiftsAdmin />
+          </TabsContent>
 
           <TabsContent value="users" className="space-y-4">
             <Card>

@@ -5,7 +5,8 @@ import { bets, gamesConfig, roundMoney, type Currency, type User } from "@shared
 import { storage, InsufficientFundsError, NotFoundError, ConflictError, STARS_PER_USD } from "./storage";
 import { gameSocket } from "./websocket";
 
-export const currencyField = z.enum(["usd", "stars"]).optional().default("usd");
+// Stars are the main currency; "usd" is still accepted for old clients with a leftover USD balance.
+export const currencyField = z.enum(["usd", "stars"]).optional().default("stars");
 
 /** S-04: bet limits come from gamesConfig (USD); Stars limits are scaled by the conversion rate. */
 export function validateBetAmount(gameType: string, amount: number, currency: Currency): void {
@@ -58,8 +59,10 @@ export async function afterSettlement(userId: string, gameType: string, currency
   const isWin = payout > 0;
   try {
     await storage.recordGameSession(userId, gameType, amount, payout);
-    if (payout < amount && currency === "usd") {
-      await storage.processReferralCommission(userId, roundMoney(amount - payout));
+    if (payout < amount) {
+      // Referral balance is kept in Stars
+      const lost = currency === "usd" ? (amount - payout) * STARS_PER_USD : amount - payout;
+      await storage.processReferralCommission(userId, roundMoney(lost));
     }
     await broadcastBetResult(userId, gameType, amount, payout, isWin);
   } catch (error) {

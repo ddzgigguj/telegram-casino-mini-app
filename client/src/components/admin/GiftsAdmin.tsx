@@ -1,0 +1,256 @@
+import { useState } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Plus, RefreshCw, Save, Trash2, X } from "lucide-react";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
+import { Badge } from "@/components/ui/badge";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
+import { apiErrorText } from "@/lib/gifts";
+import { GiftImage } from "@/components/shell/StarIcon";
+
+interface AdminCollection {
+  id: string;
+  name: string;
+  priceStars: number;
+  imageUrl: string | null;
+  isActive: boolean;
+  houseStock: number;
+  inPlayerInventories: number;
+}
+
+interface AdminCaseItem {
+  kind: "stars" | "gift";
+  starsAmount: number | null;
+  collectionId: string | null;
+  weight: number;
+}
+
+interface AdminCase {
+  id: string;
+  name: string;
+  priceStars: number;
+  imageUrl: string | null;
+  isActive: boolean;
+  sortOrder: number;
+  items: AdminCaseItem[];
+  rtp: number | null;
+}
+
+const COLLECTIONS_KEY = ["/api/admin/gifts/collections"];
+const CASES_KEY = ["/api/admin/cases"];
+
+function invalidateAll() {
+  queryClient.invalidateQueries({ queryKey: COLLECTIONS_KEY });
+  queryClient.invalidateQueries({ queryKey: CASES_KEY });
+  queryClient.invalidateQueries({ queryKey: ["/api/gifts/collections"] });
+  queryClient.invalidateQueries({ queryKey: ["/api/cases"] });
+}
+
+/** Admin: business account status, gift collection prices, cases editor. */
+export function GiftsAdmin() {
+  return (
+    <div className="space-y-4">
+      <ConnectionCard />
+      <CollectionsCard />
+      <CasesCard />
+    </div>
+  );
+}
+
+function ConnectionCard() {
+  const { toast } = useToast();
+  const { data } = useQuery<{ connected: boolean; accountUsername: string | null }>({ queryKey: ["/api/admin/gifts/status"] });
+  const sync = useMutation({
+    mutationFn: async () => (await apiRequest("POST", "/api/admin/gifts/sync")).json(),
+    onSuccess: (r: { added: number }) => { invalidateAll(); toast({ title: `Синхронизировано, новых: ${r.added}` }); },
+    onError: (e) => toast({ title: "Ошибка", description: apiErrorText(e), variant: "destructive" }),
+  });
+  return (
+    <Card>
+      <CardHeader className="pb-2"><CardTitle className="text-base">Аккаунт для NFT-подарков</CardTitle></CardHeader>
+      <CardContent className="space-y-2 text-sm">
+        {data?.connected ? (
+          <p>Подключён: <b>@{data.accountUsername ?? "?"}</b>. Игроки отправляют подарки на этот аккаунт.</p>
+        ) : (
+          <p className="text-muted-foreground">
+            Не подключён. На аккаунте с Telegram Premium (админ из ADMIN_TELEGRAM_IDS): Настройки → Telegram для бизнеса → Чат-боты →
+            добавьте этого бота и разрешите управление подарками и звёздами. Подключение сохранится автоматически.
+          </p>
+        )}
+        <Button size="sm" variant="outline" onClick={() => sync.mutate()} disabled={sync.isPending}>
+          <RefreshCw className={`w-4 h-4 mr-1 ${sync.isPending ? "animate-spin" : ""}`} /> Синхронизировать подарки
+        </Button>
+      </CardContent>
+    </Card>
+  );
+}
+
+function CollectionsCard() {
+  const { toast } = useToast();
+  const { data: rows = [] } = useQuery<AdminCollection[]>({ queryKey: COLLECTIONS_KEY });
+  const [drafts, setDrafts] = useState<Record<string, { price: string; image: string; active: boolean }>>({});
+  const [newName, setNewName] = useState("");
+
+  const save = useMutation({
+    mutationFn: async (body: { id?: string; name: string; priceStars: number; imageUrl: string | null; isActive: boolean }) =>
+      (await apiRequest("POST", "/api/admin/gifts/collections", body)).json(),
+    onSuccess: () => { invalidateAll(); toast({ title: "Сохранено" }); },
+    onError: (e) => toast({ title: "Ошибка", description: apiErrorText(e), variant: "destructive" }),
+  });
+
+  const draftOf = (c: AdminCollection) => drafts[c.id] ?? { price: String(c.priceStars), image: c.imageUrl ?? "", active: c.isActive };
+  const setDraft = (c: AdminCollection, patch: Partial<{ price: string; image: string; active: boolean }>) =>
+    setDrafts((d) => ({ ...d, [c.id]: { ...draftOf(c), ...patch } }));
+
+  return (
+    <Card>
+      <CardHeader className="pb-2"><CardTitle className="text-base">Коллекции и цены (★)</CardTitle></CardHeader>
+      <CardContent className="space-y-3">
+        <p className="text-xs text-muted-foreground">
+          Коллекции добавляются автоматически, когда приходит подарок. Подарок участвует в апгрейде и кейсах, только если у коллекции есть цена и она включена.
+          «Склад» — NFT, которые можно выдать игрокам при выводе.
+        </p>
+        {rows.map((c) => {
+          const d = draftOf(c);
+          return (
+            <div key={c.id} className="flex items-center gap-2 border-b border-border pb-2">
+              <GiftImage src={d.image || c.imageUrl} alt={c.name} className="w-10 h-10" />
+              <div className="flex-1 min-w-0">
+                <div className="text-sm font-semibold truncate">{c.name}</div>
+                <div className="text-[10px] text-muted-foreground">склад {c.houseStock} · у игроков {c.inPlayerInventories}</div>
+                <Input className="h-7 text-xs mt-1" placeholder="URL картинки" value={d.image} onChange={(e) => setDraft(c, { image: e.target.value })} />
+              </div>
+              <Input className="h-8 w-20 text-xs" type="number" value={d.price} onChange={(e) => setDraft(c, { price: e.target.value })} />
+              <Switch checked={d.active} onCheckedChange={(v) => setDraft(c, { active: v })} />
+              <Button
+                size="icon" variant="outline" className="h-8 w-8"
+                disabled={save.isPending}
+                onClick={() => save.mutate({ id: c.id, name: c.name, priceStars: Number(d.price) || 0, imageUrl: d.image.trim() || null, isActive: d.active })}
+              >
+                <Save className="w-4 h-4" />
+              </Button>
+            </div>
+          );
+        })}
+        <div className="flex gap-2">
+          <Input placeholder="Новая коллекция (например Plush Pepe)" value={newName} onChange={(e) => setNewName(e.target.value)} />
+          <Button
+            disabled={!newName.trim() || save.isPending}
+            onClick={() => { save.mutate({ name: newName.trim(), priceStars: 0, imageUrl: null, isActive: false }); setNewName(""); }}
+          >
+            <Plus className="w-4 h-4" />
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+const emptyCase = (): Omit<AdminCase, "id" | "rtp"> & { id: string | null } => ({
+  id: null, name: "", priceStars: 100, imageUrl: null, isActive: true, sortOrder: 0,
+  items: [{ kind: "stars", starsAmount: 50, collectionId: null, weight: 50 }],
+});
+
+function CasesCard() {
+  const { toast } = useToast();
+  const { data: cases = [] } = useQuery<AdminCase[]>({ queryKey: CASES_KEY });
+  const { data: collections = [] } = useQuery<AdminCollection[]>({ queryKey: COLLECTIONS_KEY });
+  const [edit, setEdit] = useState<ReturnType<typeof emptyCase> | null>(null);
+
+  const save = useMutation({
+    mutationFn: async (c: ReturnType<typeof emptyCase>) => {
+      const body = { name: c.name, priceStars: c.priceStars, imageUrl: c.imageUrl || null, isActive: c.isActive, sortOrder: c.sortOrder, items: c.items };
+      return (await apiRequest(c.id ? "PUT" : "POST", c.id ? `/api/admin/cases/${c.id}` : "/api/admin/cases", body)).json();
+    },
+    onSuccess: () => { invalidateAll(); setEdit(null); toast({ title: "Кейс сохранён" }); },
+    onError: (e) => toast({ title: "Ошибка", description: apiErrorText(e), variant: "destructive" }),
+  });
+  const remove = useMutation({
+    mutationFn: async (id: string) => (await apiRequest("DELETE", `/api/admin/cases/${id}`)).json(),
+    onSuccess: () => invalidateAll(),
+  });
+
+  // Expected return of the case being edited, from the current prices
+  const priceOf = (i: AdminCaseItem) => i.kind === "stars" ? (i.starsAmount ?? 0) : (collections.find((c) => c.id === i.collectionId && c.isActive)?.priceStars ?? 0);
+  const editRtp = edit ? (() => {
+    const total = edit.items.reduce((s, i) => s + (i.weight || 0), 0);
+    const ev = total > 0 ? edit.items.reduce((s, i) => s + priceOf(i) * (i.weight || 0) / total, 0) : 0;
+    return edit.priceStars > 0 ? (ev / edit.priceStars) * 100 : 0;
+  })() : 0;
+
+  const setItem = (idx: number, patch: Partial<AdminCaseItem>) =>
+    setEdit((e) => e && { ...e, items: e.items.map((it, i) => (i === idx ? { ...it, ...patch } : it)) });
+
+  return (
+    <Card>
+      <CardHeader className="pb-2 flex flex-row items-center justify-between">
+        <CardTitle className="text-base">Кейсы</CardTitle>
+        <Button size="sm" onClick={() => setEdit(emptyCase())}><Plus className="w-4 h-4 mr-1" /> Новый</Button>
+      </CardHeader>
+      <CardContent className="space-y-2">
+        {cases.map((c) => (
+          <div key={c.id} className="flex items-center gap-2 border-b border-border pb-2">
+            <div className="flex-1 min-w-0">
+              <div className="text-sm font-semibold truncate">{c.name} {!c.isActive && <Badge variant="secondary">выкл</Badge>}</div>
+              <div className="text-[11px] text-muted-foreground">{c.priceStars} ★ · дропов {c.items.length} · RTP {c.rtp ?? "—"}%</div>
+            </div>
+            <Button size="sm" variant="outline" onClick={() => setEdit({ ...c, items: c.items.map((i) => ({ ...i })) })}>Изменить</Button>
+            <Button size="icon" variant="outline" className="h-8 w-8" onClick={() => remove.mutate(c.id)}><Trash2 className="w-4 h-4" /></Button>
+          </div>
+        ))}
+
+        {edit && (
+          <div className="rounded-lg border border-primary/40 p-3 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="font-semibold text-sm">{edit.id ? "Редактирование" : "Новый кейс"}</span>
+              <button onClick={() => setEdit(null)}><X className="w-4 h-4" /></button>
+            </div>
+            <Input placeholder="Название" value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} />
+            <div className="grid grid-cols-2 gap-2">
+              <Input type="number" placeholder="Цена ★" value={edit.priceStars} onChange={(e) => setEdit({ ...edit, priceStars: Number(e.target.value) })} />
+              <Input type="number" placeholder="Порядок" value={edit.sortOrder} onChange={(e) => setEdit({ ...edit, sortOrder: Number(e.target.value) })} />
+            </div>
+            <Input placeholder="URL картинки (необязательно)" value={edit.imageUrl ?? ""} onChange={(e) => setEdit({ ...edit, imageUrl: e.target.value })} />
+            <div className="flex items-center gap-2 text-sm"><Switch checked={edit.isActive} onCheckedChange={(v) => setEdit({ ...edit, isActive: v })} /> Активен</div>
+
+            <div className="text-xs text-muted-foreground">Дропы (вес = относительная вероятность)</div>
+            {edit.items.map((it, idx) => (
+              <div key={idx} className="flex items-center gap-1.5">
+                <select
+                  className="h-8 rounded-md bg-background border border-border text-xs px-1"
+                  value={it.kind === "stars" ? "__stars" : it.collectionId ?? ""}
+                  onChange={(e) => e.target.value === "__stars"
+                    ? setItem(idx, { kind: "stars", collectionId: null, starsAmount: it.starsAmount ?? 10 })
+                    : setItem(idx, { kind: "gift", collectionId: e.target.value, starsAmount: null })}
+                >
+                  <option value="__stars">★ Звёзды</option>
+                  {collections.map((c) => <option key={c.id} value={c.id}>{c.name}{c.isActive ? ` (${c.priceStars}★)` : " (выкл)"}</option>)}
+                </select>
+                {it.kind === "stars" && (
+                  <Input className="h-8 w-20 text-xs" type="number" placeholder="★" value={it.starsAmount ?? ""} onChange={(e) => setItem(idx, { starsAmount: Number(e.target.value) })} />
+                )}
+                <Input className="h-8 w-16 text-xs" type="number" placeholder="вес" value={it.weight} onChange={(e) => setItem(idx, { weight: Number(e.target.value) })} />
+                <span className="text-[10px] text-muted-foreground w-12 text-right">
+                  {(() => { const t = edit.items.reduce((s, i) => s + (i.weight || 0), 0); return t > 0 ? `${((it.weight / t) * 100).toFixed(1)}%` : "—"; })()}
+                </span>
+                <button onClick={() => setEdit({ ...edit, items: edit.items.filter((_, i) => i !== idx) })}><Trash2 className="w-3.5 h-3.5 text-muted-foreground" /></button>
+              </div>
+            ))}
+            <Button size="sm" variant="outline" onClick={() => setEdit({ ...edit, items: [...edit.items, { kind: "stars", starsAmount: 10, collectionId: null, weight: 10 }] })}>
+              <Plus className="w-4 h-4 mr-1" /> Дроп
+            </Button>
+            <div className={`text-xs ${editRtp > 100 ? "text-red-400" : "text-muted-foreground"}`}>
+              Ожидаемый возврат игроку: <b>{editRtp.toFixed(1)}%</b>{editRtp > 100 ? " — кейс убыточен для проекта" : ""}
+            </div>
+            <Button className="w-full" disabled={!edit.name.trim() || !(edit.priceStars > 0) || edit.items.length === 0 || save.isPending} onClick={() => save.mutate(edit)}>
+              Сохранить
+            </Button>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}

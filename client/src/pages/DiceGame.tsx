@@ -6,7 +6,7 @@ import { BettingPanel } from "@/components/BettingPanel";
 import { Slider } from "@/components/ui/slider";
 import { Button } from "@/components/ui/button";
 import { useTelegram } from "@/components/TelegramProvider";
-import { gamesConfig } from "@shared/schema";
+import { starsGameConfig } from "@/lib/stars";
 import { apiRequest } from "@/lib/queryClient";
 import { Dice1, Dice2, Dice3, Dice4, Dice5, Dice6, ArrowUp, ArrowDown, Loader2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
@@ -23,7 +23,7 @@ interface DiceGameProps {
 const diceIcons = [Dice1, Dice2, Dice3, Dice4, Dice5, Dice6];
 
 export function DiceGame({ balance, onBalanceChange, onBack }: DiceGameProps) {
-  const gameConfig = gamesConfig.find((g) => g.id === "dice")!;
+  const gameConfig = starsGameConfig("dice");
   const { hapticFeedback, user, telegramUser } = useTelegram();
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -72,7 +72,7 @@ export function DiceGame({ balance, onBalanceChange, onBack }: DiceGameProps) {
           amount: betAmount,
           target,
           isOver,
-          currency: "usd",
+          currency: "stars",
         }),
         animateRoll(),
       ]);
@@ -94,7 +94,7 @@ export function DiceGame({ balance, onBalanceChange, onBack }: DiceGameProps) {
         hapticFeedback("heavy");
         toast({
           title: t("youWon"),
-          description: formatCurrencyAmount(data.payout, "usd", true),
+          description: formatCurrencyAmount(data.payout, "stars", true),
         });
       } else {
         hapticFeedback("rigid");

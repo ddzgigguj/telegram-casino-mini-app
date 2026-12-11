@@ -141,8 +141,8 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
           secondaryBgColor: tg.themeParams?.secondary_bg_color || defaultTheme.secondaryBgColor,
         };
         setTheme(next);
-        document.documentElement.classList.toggle("light", next.colorScheme === "light");
-        document.documentElement.classList.toggle("dark", next.colorScheme !== "light");
+        document.documentElement.classList.remove("light"); // the app always uses its own dark theme
+        document.documentElement.classList.add("dark");
       };
       updateTheme();
       tg.onEvent("themeChanged", updateTheme);

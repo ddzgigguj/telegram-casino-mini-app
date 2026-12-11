@@ -4,7 +4,8 @@ import express, { type Express, type Request, type Response, type NextFunction }
 
 import { registerRoutes } from "./routes";
 import { runMigrations } from "./db";
-import { initTelegramBot } from "./telegramBot";
+import { initTelegramBot, getBot } from "./telegramBot";
+import { handleBusinessConnection, startGiftSync } from "./gifts";
 import { initSpinGoManager } from "./poker/spinGoManager";
 import { gameSocket } from "./websocket";
 import { assertAuthConfig } from "./auth";
@@ -87,6 +88,9 @@ export default async function runApp(setup: (app: Express, server: Server) => Pr
   }
 
   initTelegramBot();
+  // NFT gifts: the admin connects the bot to a Telegram Business account; gifts are synced every 30 s
+  getBot()?.on("business_connection" as any, (connection: any) => { void handleBusinessConnection(connection); });
+  startGiftSync();
 
   if (SPIN_GO_ENABLED) {
     initSpinGoManager(

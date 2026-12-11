@@ -27,7 +27,12 @@ import { MinedropGame } from "@/pages/MinedropGame";
 import { ProfilePage } from "@/pages/ProfilePage";
 import { WalletPage } from "@/pages/WalletPage";
 import AdminPanel from "@/pages/AdminPanel";
-import { type GameType, type PokerTable as PokerTableType, gamesConfig } from "@shared/schema";
+import { UpgradePage } from "@/pages/UpgradePage";
+import { CasesPage } from "@/pages/CasesPage";
+import { InventoryPage } from "@/pages/InventoryPage";
+import { AppHeader } from "@/components/shell/AppHeader";
+import { BottomNav, type MainTab } from "@/components/shell/BottomNav";
+import { type GameType, STARS_PER_USD } from "@shared/schema";
 
 type Screen = GameType | "profile" | "wallet" | "admin" | "poker_table" | null;
 
@@ -54,6 +59,7 @@ interface ActiveTableSession {
 function GameApp() {
   const { isReady, isLoading, user, refetchUser, authStatus } = useTelegram();
   const [currentScreen, setCurrentScreen] = useState<Screen>(null);
+  const [mainTab, setMainTab] = useState<MainTab>("games");
   const [selectedPokerTable, setSelectedPokerTable] = useState<SelectedPokerTable | null>(null);
   const [activeTables, setActiveTables] = useState<ActiveTableSession[]>([]);
   const [loadingProgress, setLoadingProgress] = useState(0);
@@ -116,8 +122,10 @@ function GameApp() {
 
   const balance = user.balance;
   const starsBalance = user.starsBalance ?? 0;
-  // C-03: every game bets in USD, so games always get the USD balance
-  const gameBalance = balance;
+  // Stars are the main currency: every game bets from the Stars balance
+  const gameBalance = starsBalance;
+  // Poker chips are priced in USD; the buy-in is paid from Stars at STARS_PER_USD
+  const pokerBalance = starsBalance / STARS_PER_USD;
 
   if (currentScreen === "admin") {
     return <AdminPanel onBack={handleBack} />;
@@ -247,7 +255,7 @@ function GameApp() {
   if (currentScreen === "poker") {
     return (
       <PokerLobby
-        balance={balance}
+        balance={pokerBalance}
         onBack={handleBack}
         onJoinTable={async (tableId) => {
           try {
@@ -339,7 +347,7 @@ function GameApp() {
       <PokerTable
         tableId={selectedPokerTable.id}
         tableName={selectedPokerTable.name}
-        balance={balance}
+        balance={pokerBalance}
         smallBlind={selectedPokerTable.smallBlind}
         bigBlind={selectedPokerTable.bigBlind}
         minBuyIn={selectedPokerTable.minBuyIn}
@@ -358,23 +366,37 @@ function GameApp() {
     );
   }
 
+  const openWallet = () => setCurrentScreen("wallet");
+  const changeTab = (tab: MainTab) => {
+    setMainTab(tab);
+    window.scrollTo({ top: 0 });
+  };
+
   return (
-    <>
-      <GameLobby
-        balance={balance}
-        starsBalance={starsBalance}
-        isVip={user.isVip ?? false}
-        vipTier={user.vipTier ?? null}
-        totalDeposited={user.totalDeposited ?? 0}
-        odejs={user.id}
-        onSelectGame={(gameId) => setCurrentScreen(gameId)}
+    <div className="min-h-screen">
+      <AppHeader
+        onOpenWallet={openWallet}
         onOpenProfile={() => setCurrentScreen("profile")}
-        onOpenWallet={() => setCurrentScreen("wallet")}
         onOpenAdmin={() => setCurrentScreen("admin")}
-        onBalanceUpdate={handleBalanceChange}
       />
+      {mainTab === "games" && (
+        <GameLobby
+          isVip={user.isVip ?? false}
+          vipTier={user.vipTier ?? null}
+          totalDeposited={user.totalDeposited ?? 0}
+          odejs={user.id}
+          onSelectGame={(gameId) => setCurrentScreen(gameId)}
+          onOpenProfile={() => setCurrentScreen("profile")}
+          onOpenTab={changeTab}
+          onBalanceUpdate={handleBalanceChange}
+        />
+      )}
+      {mainTab === "cases" && <CasesPage onOpenWallet={openWallet} />}
+      {mainTab === "upgrade" && <UpgradePage onOpenWallet={openWallet} />}
+      {mainTab === "inventory" && <InventoryPage onOpenWallet={openWallet} />}
+      <BottomNav active={mainTab} onChange={changeTab} />
       {showWelcomePopup && <WelcomePopup onClose={handleCloseWelcome} />}
-    </>
+    </div>
   );
 }
 

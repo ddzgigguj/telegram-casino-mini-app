@@ -2,6 +2,7 @@ import { type GameConfig, gameNamesRu, gameDescriptionsRu } from "@shared/schema
 import { useTelegram } from "./TelegramProvider";
 import { useLanguage } from "./LanguageProvider";
 import { Lock } from "lucide-react";
+import { formatStars, STARS_PER_USD } from "@/lib/stars";
 
 import crashImg from "@/assets/games/crash.png";
 import blackjackImg from "@/assets/games/blackjack.png";
@@ -55,73 +56,33 @@ export function GameCard({ game, onClick, globallyDisabled }: GameCardProps) {
   return (
     <button
       onClick={handleClick}
-      className={`w-full text-left bg-card border border-card-border rounded-2xl overflow-hidden transition-all group ${
-        isDisabled 
-          ? "opacity-60 cursor-not-allowed" 
-          : "hover-elevate active-elevate-2 active:scale-[0.98]"
+      className={`relative w-full aspect-[4/5] text-left rounded-2xl overflow-hidden border border-card-border bg-gradient-to-br ${game.gradient} transition-transform group ${
+        isDisabled ? "opacity-60 cursor-not-allowed" : "active:scale-[0.97]"
       }`}
       data-testid={`card-game-${game.id}`}
       disabled={isDisabled}
     >
-      <div className="flex items-stretch">
-        <div className={`relative w-28 h-28 flex-shrink-0 bg-gradient-to-br ${game.gradient} overflow-hidden`}>
-          {gameImage ? (
-            <img 
-              src={gameImage} 
-              alt={game.name}
-              className={`w-full h-full object-cover transition-transform duration-300 ${
-                isDisabled ? "grayscale" : "group-hover:scale-110"
-              }`}
-            />
-          ) : (
-            <div className="w-full h-full flex items-center justify-center">
-              <span className="text-4xl font-bold text-white/50">{game.name[0]}</span>
-            </div>
-          )}
-          <div className="absolute inset-0 bg-gradient-to-t from-black/40 to-transparent" />
-          
-          {isDisabled && (
-            <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
-              <div className="bg-black/70 rounded-full p-2">
-                <Lock className="w-6 h-6 text-white" />
-              </div>
-            </div>
-          )}
+      {gameImage ? (
+        <img src={gameImage} alt={game.name} className={`absolute inset-0 w-full h-full object-cover ${isDisabled ? "grayscale" : ""}`} />
+      ) : (
+        <span className="absolute inset-0 flex items-center justify-center text-5xl font-black text-white/40">{game.name[0]}</span>
+      )}
+      <div className="absolute inset-0 bg-gradient-to-t from-[#070b1c] via-[#070b1c]/30 to-transparent" />
+      {isDisabled && (
+        <div className="absolute top-2 right-2 bg-black/70 rounded-full p-1.5">
+          <Lock className="w-4 h-4 text-white" />
         </div>
-
-        <div className="flex-1 p-4 flex flex-col justify-center">
-          <div className="flex items-center gap-2 mb-1">
-            <h3 className="text-lg font-bold text-foreground">
-              {language === "ru" ? gameNamesRu[game.id] : game.name}
-            </h3>
-            {isDisabled && (
-              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-yellow-500/20 text-yellow-500">
-                {language === "ru" ? "Скоро" : "Soon"}
-              </span>
-            )}
-          </div>
-          <p className="text-sm text-muted-foreground mb-2 line-clamp-1">
-            {language === "ru" ? gameDescriptionsRu[game.id] : game.description}
-          </p>
-          
-          <div className="flex items-center gap-2">
-            <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
-              isDisabled ? "bg-muted text-muted-foreground" : "bg-primary/20 text-primary"
-            }`}>
-              ${game.minBet} - ${game.maxBet}
-            </span>
-          </div>
-        </div>
-
-        <div className="flex items-center pr-4">
-          <div className={`w-10 h-10 rounded-full flex items-center justify-center transition-colors ${
-            isDisabled ? "bg-muted" : "bg-primary/10 group-hover:bg-primary/20"
-          }`}>
-            <svg className={`w-5 h-5 ${isDisabled ? "text-muted-foreground" : "text-primary"}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-            </svg>
-          </div>
-        </div>
+      )}
+      <div className="absolute bottom-0 inset-x-0 p-2.5">
+        <h3 className="text-[15px] font-black text-white leading-tight truncate">
+          {language === "ru" ? gameNamesRu[game.id] : game.name}
+        </h3>
+        <p className="text-[11px] text-white/60 truncate">
+          {language === "ru" ? gameDescriptionsRu[game.id] : game.description}
+        </p>
+        <span className="inline-flex mt-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-black/40 text-amber-300">
+          {formatStars(game.minBet * STARS_PER_USD)}–{formatStars(game.maxBet * STARS_PER_USD)} ★
+        </span>
       </div>
     </button>
   );

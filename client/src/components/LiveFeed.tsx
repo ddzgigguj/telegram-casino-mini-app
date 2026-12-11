@@ -70,7 +70,7 @@ export function LiveFeed() {
 
             {/* Amount & Result */}
             <div className="flex items-center gap-2">
-              <span className="text-muted-foreground">${bet.amount}</span>
+              <span className="text-muted-foreground">{bet.amount} ★</span>
               {bet.isWin ? (
                 <div className="flex items-center gap-1 text-primary">
                   <TrendingUp className="w-3 h-3" />

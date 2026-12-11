@@ -133,7 +133,7 @@ export function LiveWinTicker() {
               {win.username}
             </span>
             <span className="text-xs font-semibold text-primary">
-              ${win.amount.toFixed(2)}
+              {Math.round(win.amount).toLocaleString("ru-RU")} ★
             </span>
             <span className={`text-[10px] px-1.5 py-0.5 rounded-full bg-primary/20 ${gameColors[win.gameType] || "text-primary"}`}>
               {win.multiplier.toFixed(1)}x

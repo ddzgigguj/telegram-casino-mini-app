@@ -5,7 +5,7 @@ import { GameHeader } from "@/components/GameHeader";
 import { BettingPanel } from "@/components/BettingPanel";
 import { Button } from "@/components/ui/button";
 import { useTelegram } from "@/components/TelegramProvider";
-import { gamesConfig } from "@shared/schema";
+import { starsGameConfig, formatStars } from "@/lib/stars";
 import { apiRequest } from "@/lib/queryClient";
 import { Gem, Bomb, Sparkles } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -23,7 +23,7 @@ interface MinesGameProps {
 type CellState = "hidden" | "gem" | "mine";
 
 export function MinesGame({ balance, onBalanceChange, onBack }: MinesGameProps) {
-  const gameConfig = gamesConfig.find((g) => g.id === "mines")!;
+  const gameConfig = starsGameConfig("mines");
   const { hapticFeedback, user } = useTelegram();
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -92,7 +92,7 @@ export function MinesGame({ balance, onBalanceChange, onBack }: MinesGameProps) 
   // G-02 / S-13: mine positions are generated and kept on the server
   const startMutation = useMutation({
     mutationFn: async (amount: number) => {
-      const response = await apiRequest("POST", "/api/games/mines/start", { amount, minesCount, currency: "usd" });
+      const response = await apiRequest("POST", "/api/games/mines/start", { amount, minesCount, currency: "stars" });
       return response.json();
     },
     onSuccess: (data, amount) => {
@@ -127,7 +127,7 @@ export function MinesGame({ balance, onBalanceChange, onBack }: MinesGameProps) 
       refreshUser(data.newBalance);
       toast({
         title: t("cashed"),
-        description: `${formatCurrencyAmount(data.payout, "usd", true)} @ ${Number(data.multiplier).toFixed(2)}x`,
+        description: `${formatCurrencyAmount(data.payout, "stars", true)} @ ${Number(data.multiplier).toFixed(2)}x`,
       });
     },
     onError: (error) => {
@@ -174,7 +174,7 @@ export function MinesGame({ balance, onBalanceChange, onBack }: MinesGameProps) 
         setIsPlaying(false);
         hapticFeedback("heavy");
         refreshUser(data.newBalance);
-        toast({ title: t("youWon"), description: formatCurrencyAmount(data.payout, "usd", true) });
+        toast({ title: t("youWon"), description: formatCurrencyAmount(data.payout, "stars", true) });
       }
     },
     onError: showError,
@@ -226,7 +226,7 @@ export function MinesGame({ balance, onBalanceChange, onBack }: MinesGameProps) 
           <div className="text-center">
             <p className="text-xs text-white/60">{t("payout")}</p>
             <p className="text-lg font-bold text-emerald-400">
-              ${(betAmount * currentMultiplier).toFixed(2)}
+              {formatStars((betAmount * currentMultiplier))} ★
             </p>
           </div>
         </div>
@@ -264,7 +264,7 @@ export function MinesGame({ balance, onBalanceChange, onBack }: MinesGameProps) 
         {isGameOver && (
           <div className={`text-center p-3 rounded-xl flex-shrink-0 ${isWin ? "bg-emerald-500/30 border border-emerald-500/50" : "bg-red-500/30 border border-red-500/50"}`}>
             <p className={`text-lg font-bold ${isWin ? "text-emerald-400" : "text-red-400"}`}>
-              {isWin ? `${t("youWon")} $${(betAmount * currentMultiplier).toFixed(2)}!` : t("boom")}
+              {isWin ? `${t("youWon")} ${formatStars((betAmount * currentMultiplier))} ★!` : t("boom")}
             </p>
           </div>
         )}
@@ -285,7 +285,7 @@ export function MinesGame({ balance, onBalanceChange, onBack }: MinesGameProps) 
               disabled={revealedCount === 0}
               data-testid="button-cash-out"
             >
-              {t("cashout")} ${(betAmount * currentMultiplier).toFixed(2)}
+              {t("cashout")} {formatStars((betAmount * currentMultiplier))} ★
             </Button>
           ) : (
             <div className="space-y-2">

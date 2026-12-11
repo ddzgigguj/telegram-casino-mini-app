@@ -5,7 +5,7 @@ import { GameHeader } from "@/components/GameHeader";
 import { BettingPanel } from "@/components/BettingPanel";
 import { Button } from "@/components/ui/button";
 import { useTelegram } from "@/components/TelegramProvider";
-import { gamesConfig } from "@shared/schema";
+import { starsGameConfig } from "@/lib/stars";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useAudio } from "@/components/AudioProvider";
@@ -58,7 +58,7 @@ const getSuitColor = (suit: Card["suit"]) => {
 };
 
 export function BlackjackGame({ balance, onBalanceChange, onBack }: BlackjackGameProps) {
-  const gameConfig = gamesConfig.find((g) => g.id === "blackjack")!;
+  const gameConfig = starsGameConfig("blackjack");
   const { hapticFeedback, user } = useTelegram();
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -122,7 +122,7 @@ export function BlackjackGame({ balance, onBalanceChange, onBack }: BlackjackGam
     if (finalResult === "win" || finalResult === "blackjack") {
       hapticFeedback("heavy");
       playSound("win");
-      toast({ title: t("youWon"), description: formatCurrencyAmount(view.payout, "usd", true) });
+      toast({ title: t("youWon"), description: formatCurrencyAmount(view.payout, "stars", true) });
     } else if (finalResult === "push") {
       toast({ title: t("tie"), description: t("betReturned") });
     } else {
@@ -148,7 +148,7 @@ export function BlackjackGame({ balance, onBalanceChange, onBack }: BlackjackGam
 
   const startMutation = useMutation({
     mutationFn: async (amount: number) => {
-      const response = await apiRequest("POST", "/api/games/blackjack/start", { amount, currency: "usd" });
+      const response = await apiRequest("POST", "/api/games/blackjack/start", { amount, currency: "stars" });
       return response.json() as Promise<BlackjackView>;
     },
     onSuccess: (view) => {

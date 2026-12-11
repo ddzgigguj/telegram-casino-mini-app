@@ -5,7 +5,7 @@ import { GameHeader } from "@/components/GameHeader";
 import { BettingPanel } from "@/components/BettingPanel";
 import { Button } from "@/components/ui/button";
 import { useTelegram } from "@/components/TelegramProvider";
-import { gamesConfig } from "@shared/schema";
+import { starsGameConfig, formatStars } from "@/lib/stars";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useAudio } from "@/components/AudioProvider";
@@ -38,7 +38,7 @@ interface FlightResult {
 }
 
 export function AviaMastersGame({ balance, onBalanceChange, onBack }: AviaMastersGameProps) {
-  const gameConfig = gamesConfig.find((g) => g.id === "aviamasters")!;
+  const gameConfig = starsGameConfig("aviamasters");
   const { hapticFeedback, user } = useTelegram();
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -580,8 +580,8 @@ export function AviaMastersGame({ balance, onBalanceChange, onBack }: AviaMaster
         toast({
           title: language === "ru" ? "Посадка!" : "Landed!",
           description: language === "ru" 
-            ? `Вы выиграли $${(betAmount * serverFinalMult).toFixed(2)}!` 
-            : `You won $${(betAmount * serverFinalMult).toFixed(2)}!`,
+            ? `Вы выиграли ${formatStars((betAmount * serverFinalMult))} ★!` 
+            : `You won ${formatStars((betAmount * serverFinalMult))} ★!`,
         });
         
         setTimeout(resetGameState, 2000);
@@ -696,7 +696,7 @@ export function AviaMastersGame({ balance, onBalanceChange, onBack }: AviaMaster
                   {language === "ru" ? "ПОСАДКА!" : "LANDED!"}
                 </p>
                 <p className="text-white text-xl mt-2">
-                  +${(betAmount * displayMultiplier).toFixed(2)}
+                  +{formatStars((betAmount * displayMultiplier))} ★
                 </p>
                 <p className="text-emerald-300 mt-1">{displayMultiplier.toFixed(2)}×</p>
               </div>

@@ -1,3 +1,4 @@
+import { formatStars } from "@/lib/stars";
 import { useState, useRef, useEffect, useCallback } from "react";
 import { GameHeader } from "@/components/GameHeader";
 import { apiRequest } from "@/lib/queryClient";
@@ -34,7 +35,7 @@ const BLOCK_DURABILITY = [1, 2, 3, 4, 5, 6];
 const PICKAXE_NAMES = ["Wooden", "Stone", "Gold", "Diamond"];
 const PICKAXE_HITS = [1, 2, 3, 5];
 
-const BET_AMOUNTS = [0.10, 0.20, 0.50, 1.00, 2.00, 5.00, 10.00, 20.00, 50.00, 100.00];
+const BET_AMOUNTS = [5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000]; // Stars
 
 const MinecraftPickaxe = ({ type, size = 48 }: { type: number; size?: number }) => {
   const headColors = ["#8B6914", "#7a7a7a", "#FFCC00", "#5DCEDB"];
@@ -326,7 +327,7 @@ export function MinedropGame({ balance, onBalanceChange, onBack }: MinedropGameP
         isFreeSpins: freeSpins > 0,
         extraChance,
         isBonusBuy,
-        currency: "usd",
+        currency: "stars",
       });
       const result = await response.json();
       
@@ -788,13 +789,13 @@ export function MinedropGame({ balance, onBalanceChange, onBack }: MinedropGameP
               >
                 <div className="flex flex-col items-center gap-1">
                   <span className="text-2xl font-black text-white drop-shadow-lg">
-                    +${lastWin.toFixed(2)}
+                    +{formatStars(lastWin)} ★
                   </span>
                   {winBreakdown.length > 0 && (
                     <div className="flex gap-2 text-xs text-white/90">
                       {winBreakdown.map((w, i) => (
                         <span key={i} className="bg-black/20 px-2 py-0.5 rounded">
-                          Col{w.col + 1}: ${w.amount.toFixed(2)}
+                          Col{w.col + 1}: {formatStars(w.amount)} ★
                         </span>
                       ))}
                     </div>
@@ -881,7 +882,7 @@ export function MinedropGame({ balance, onBalanceChange, onBack }: MinedropGameP
           <div className="flex items-center justify-between bg-brown-800 rounded-lg overflow-hidden">
             <div className="flex-1 bg-gray-800 py-2 px-3">
               <div className="text-gray-400 text-xs">БАЛАНС</div>
-              <div className="text-white font-bold" data-testid="text-balance">${balance.toFixed(2)}</div>
+              <div className="text-white font-bold" data-testid="text-balance">{formatStars(balance)} ★</div>
             </div>
             
             <button
@@ -897,7 +898,7 @@ export function MinedropGame({ balance, onBalanceChange, onBack }: MinedropGameP
             
             <div className="flex-1 bg-gray-800 py-2 px-3 text-center">
               <div className="text-gray-400 text-xs">СТАВКА</div>
-              <div className="text-white font-bold" data-testid="text-bet-amount">${actualBet.toFixed(2)}</div>
+              <div className="text-white font-bold" data-testid="text-bet-amount">{formatStars(actualBet)} ★</div>
             </div>
             
             <button
@@ -1056,7 +1057,7 @@ export function MinedropGame({ balance, onBalanceChange, onBack }: MinedropGameP
                             <div className="flex items-center gap-3">
                               <span className="text-gray-300 text-xs">x{stats.count}</span>
                               <span className="text-yellow-400 font-bold text-sm">{BLOCK_PAYOUTS[blockType]}x</span>
-                              <span className="text-green-400 font-bold text-sm">${stats.payout.toFixed(2)}</span>
+                              <span className="text-green-400 font-bold text-sm">{formatStars(stats.payout)} ★</span>
                             </div>
                           </div>
                         );
@@ -1072,7 +1073,7 @@ export function MinedropGame({ balance, onBalanceChange, onBack }: MinedropGameP
                 >
                   <div className="text-white text-sm mb-1">Общий выигрыш</div>
                   <div className="text-4xl font-black text-white drop-shadow-lg">
-                    {`$${finalTotalWin.toFixed(2)}`}
+                    {`${formatStars(finalTotalWin)} ★`}
                   </div>
                 </motion.div>
                 
@@ -1235,13 +1236,13 @@ export function MinedropGame({ balance, onBalanceChange, onBack }: MinedropGameP
                 >
                   <div className="flex flex-col items-center gap-1">
                     <span className="text-lg">Купить бонус</span>
-                    <span className="text-2xl font-black">${(bet * 100).toFixed(2)}</span>
+                    <span className="text-2xl font-black">{formatStars((bet * 100))} ★</span>
                     <span className="text-xs text-purple-200">4+ бесплатных спинов</span>
                   </div>
                 </button>
                 
                 <div className="text-center text-gray-500 text-xs pt-2">
-                  Стоимость: 100x от базовой ставки (${bet.toFixed(2)})
+                  Стоимость: 100x от базовой ставки ({formatStars(bet)} ★)
                 </div>
               </div>
             </motion.div>

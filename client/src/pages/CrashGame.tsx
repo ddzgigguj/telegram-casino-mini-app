@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { useTelegram } from "@/components/TelegramProvider";
 // Games always use USD - Stars are only for conversion
-import { gamesConfig } from "@shared/schema";
+import { starsGameConfig, formatStars } from "@/lib/stars";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useAudio } from "@/components/AudioProvider";
@@ -32,7 +32,7 @@ function multiplierAt(elapsedMs: number) {
 }
 
 export function CrashGame({ balance, onBalanceChange, onBack }: CrashGameProps) {
-  const gameConfig = gamesConfig.find((g) => g.id === "crash")!;
+  const gameConfig = starsGameConfig("crash");
   const { hapticFeedback } = useTelegram();
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -43,8 +43,8 @@ export function CrashGame({ balance, onBalanceChange, onBack }: CrashGameProps) 
   const [multiplier, setMultiplier] = useState(1.0);
   const [phaseTimeLeft, setPhaseTimeLeft] = useState(BETTING_TIME);
 
-  const [betAmount, setBetAmount] = useState(1);
-  const [lastBetAmount, setLastBetAmount] = useState(1);
+  const [betAmount, setBetAmount] = useState(50);
+  const [lastBetAmount, setLastBetAmount] = useState(50);
   const [hasBet, setHasBet] = useState(false);
   const [hasCashedOut, setHasCashedOut] = useState(false);
   const [cashOutMultiplier, setCashOutMultiplier] = useState(0);
@@ -175,7 +175,7 @@ export function CrashGame({ balance, onBalanceChange, onBack }: CrashGameProps) 
         // G-01: the round (and its crash point) is created and kept on the server
         const res = await apiRequest("POST", "/api/games/crash/start", {
           amount: lastBetAmountRef.current,
-          currency: "usd",
+          currency: "stars",
         });
         const data = await res.json();
         gameIdRef.current = data.gameId;
@@ -271,7 +271,7 @@ export function CrashGame({ balance, onBalanceChange, onBack }: CrashGameProps) 
         refreshUser(data.newBalance);
         toast({
           title: t("cashedOut"),
-          description: `+$${Number(data.payout).toFixed(2)} (${Number(data.multiplier).toFixed(2)}x)`,
+          description: `+${formatStars(Number(data.payout))} ★ (${Number(data.multiplier).toFixed(2)}x)`,
         });
       } else if (data.crashed) {
         handleCrashRef.current(data.crashPoint);
@@ -500,7 +500,7 @@ export function CrashGame({ balance, onBalanceChange, onBack }: CrashGameProps) 
                 <div className="text-yellow-400 text-lg font-bold mb-1">{t("placeBets")}</div>
                 <div className="text-3xl font-bold text-white">{(phaseTimeLeft / 1000).toFixed(1)}с</div>
                 {hasBet && (
-                  <div className="mt-2 text-emerald-400 text-sm">{t("bet")}: ${lastBetAmount.toFixed(2)}</div>
+                  <div className="mt-2 text-emerald-400 text-sm">{t("bet")}: {formatStars(lastBetAmount)} ★</div>
                 )}
               </div>
             )}
@@ -527,7 +527,7 @@ export function CrashGame({ balance, onBalanceChange, onBack }: CrashGameProps) 
                 )}
                 {hasCashedOut && (
                   <p className="text-emerald-400 font-medium mt-2 text-sm">
-                    {t("cashoutAt")} {cashOutMultiplier.toFixed(2)}x (+${cashOutPayout.toFixed(2)})
+                    {t("cashoutAt")} {cashOutMultiplier.toFixed(2)}x (+{formatStars(cashOutPayout)} ★)
                   </p>
                 )}
               </div>
@@ -544,7 +544,7 @@ export function CrashGame({ balance, onBalanceChange, onBack }: CrashGameProps) 
               onClick={cashOut}
               data-testid="button-cash-out"
             >
-              {t("cashout")} ${(lastBetAmount * multiplier).toFixed(2)}
+              {t("cashout")} {formatStars((lastBetAmount * multiplier))} ★
             </Button>
           )}
 
@@ -591,7 +591,7 @@ export function CrashGame({ balance, onBalanceChange, onBack }: CrashGameProps) 
           {/* Waiting message */}
           {phase === "betting" && hasBet && (
             <div className="text-center py-3 text-emerald-400 font-medium">
-              {t("betAccepted")}: ${lastBetAmount.toFixed(2)}
+              {t("betAccepted")}: {formatStars(lastBetAmount)} ★
             </div>
           )}
           

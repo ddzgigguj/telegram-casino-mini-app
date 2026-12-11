@@ -96,8 +96,8 @@ export function ProfilePage({ balance, onBack, onOpenAdmin, onOpenWallet }: Prof
       const botUsername = "gomoneygod_bot";
       const refLink = `https://t.me/${botUsername}?start=ref_${referralStats.referralCode}`;
       const message = language === "ru" 
-        ? `🎰 Присоединяйся в Papa Casino!\n\n💰 Получи $5 бонус по моей ссылке:\n${refLink}`
-        : `🎰 Join Papa Casino!\n\n💰 Get $5 bonus using my link:\n${refLink}`;
+        ? `🎰 Присоединяйся в Star Gifts!\n\n💰 Получи 250 ★ бонус по моей ссылке:\n${refLink}`
+        : `🎰 Join Star Gifts!\n\n💰 Get 250 ★ bonus using my link:\n${refLink}`;
       shareGameResult(message);
     }
   };
@@ -300,7 +300,7 @@ export function ProfilePage({ balance, onBack, onOpenAdmin, onOpenWallet }: Prof
               {language === "ru" ? "Реферальная программа" : "Referral Program"}
             </CardTitle>
             <CardDescription>
-              {language === "ru" ? "Приглашай друзей и получай $5 + 15% с их проигрышей" : "Invite friends and earn $5 + 15% from their losses"}
+              {language === "ru" ? "Приглашай друзей и получай 250 ★ + 15% с их проигрышей" : "Invite friends and earn 250 ★ + 15% from their losses"}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -376,7 +376,7 @@ export function ProfilePage({ balance, onBack, onOpenAdmin, onOpenWallet }: Prof
                 {language === "ru" ? "Есть реферальный код?" : "Have a Referral Code?"}
               </CardTitle>
               <CardDescription>
-                {language === "ru" ? "Введите код друга и получите $5 бонус" : "Enter a friend's code to receive $5 bonus"}
+                {language === "ru" ? "Введите код друга и получите 250 ★ бонус" : "Enter a friend's code to receive 250 ★ bonus"}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">

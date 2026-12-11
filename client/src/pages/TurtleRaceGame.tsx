@@ -5,7 +5,7 @@ import { GameHeader } from "@/components/GameHeader";
 import { BettingPanel } from "@/components/BettingPanel";
 import { Button } from "@/components/ui/button";
 import { useTelegram } from "@/components/TelegramProvider";
-import { gamesConfig } from "@shared/schema";
+import { starsGameConfig, formatStars } from "@/lib/stars";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { Share2 } from "lucide-react";
@@ -36,7 +36,7 @@ const turtles: { id: TurtleColor; color: string; bgColor: string }[] = [
 ];
 
 export function TurtleRaceGame({ balance, onBalanceChange, onBack }: TurtleRaceGameProps) {
-  const gameConfig = gamesConfig.find((g) => g.id === "turtle")!;
+  const gameConfig = starsGameConfig("turtle");
   const { hapticFeedback, user, shareGameResult } = useTelegram();
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -64,7 +64,7 @@ export function TurtleRaceGame({ balance, onBalanceChange, onBack }: TurtleRaceG
     mutationFn: async ({ betAmount, turtle }: { betAmount: number; turtle: TurtleColor }) => {
       const response = await apiRequest("POST", "/api/games/turtle/race", {
         odejs: user?.id,
-        currency: "usd",
+        currency: "stars",
         amount: betAmount,
         selectedTurtle: turtle,
       });
@@ -110,7 +110,7 @@ export function TurtleRaceGame({ balance, onBalanceChange, onBack }: TurtleRaceG
               hapticFeedback("heavy");
               toast({
                 title: t("yourTurtleWon"),
-                description: `+$${data.payout.toFixed(2)} (${data.multiplier}x)`,
+                description: `+${formatStars(data.payout)} ★ (${data.multiplier}x)`,
               });
             } else {
               hapticFeedback("rigid");

@@ -13,6 +13,9 @@ import { useCurrency } from "@/components/CurrencyProvider";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { TonConnectButton, useTonAddress, useTonWallet, useTonConnectUI } from "@tonconnect/ui-react";
+import { formatStars, STARS_PER_USD } from "@/lib/stars";
+import { Stars } from "@/components/shell/StarIcon";
+import { GiftDepositCard } from "@/components/GiftDepositCard";
 
 // Deposit addresses come only from the admin settings (no hard-coded wallets).
 
@@ -67,7 +70,7 @@ const STARS_PACKAGES = [
 function TonWalletSection({ onCopy }: { onCopy: () => void }) {
   const tonAddress = useTonAddress();
   const wallet = useTonWallet();
-  
+
   const truncateAddress = (addr: string) => {
     if (!addr) return '';
     return `${addr.slice(0, 6)}...${addr.slice(-6)}`;
@@ -91,7 +94,7 @@ function TonWalletSection({ onCopy }: { onCopy: () => void }) {
                 <p className="text-xs text-muted-foreground">{wallet.device?.appName || 'TON Wallet'}</p>
               </div>
             </div>
-            
+
             <div className="p-3 bg-card rounded-lg border border-card-border">
               <p className="text-xs text-muted-foreground mb-1">Your TON Address:</p>
               <div className="flex items-center gap-2">
@@ -111,7 +114,7 @@ function TonWalletSection({ onCopy }: { onCopy: () => void }) {
                 </Button>
               </div>
             </div>
-            
+
             <div className="flex justify-center">
               <TonConnectButton data-testid="button-ton-connect" />
             </div>
@@ -121,7 +124,7 @@ function TonWalletSection({ onCopy }: { onCopy: () => void }) {
             <p className="text-sm text-muted-foreground">
               Connect your TON wallet for easy deposits and withdrawals.
             </p>
-            
+
             <div className="flex justify-center">
               <TonConnectButton data-testid="button-ton-connect" />
             </div>
@@ -146,7 +149,6 @@ export function WalletPage({ balance, onBack, onBalanceChange }: WalletPageProps
   const [withdrawAmount, setWithdrawAmount] = useState("");
   const [selectedNetwork, setSelectedNetwork] = useState("TON");
   const [loadingStarsPackage, setLoadingStarsPackage] = useState<number | null>(null);
-  const [convertStarsAmount, setConvertStarsAmount] = useState("");
   const [customStarsAmount, setCustomStarsAmount] = useState("");
 
   // Admin rights come only from the server-side user record (A-04)
@@ -219,7 +221,7 @@ export function WalletPage({ balance, onBack, onBalanceChange }: WalletPageProps
       const status = action === "approve" ? "approved" : "rejected";
       const response = await fetch(`/api/admin/withdrawals/${withdrawalId}/process`, {
         method: "POST",
-        headers: { 
+        headers: {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({ status }),
@@ -232,16 +234,16 @@ export function WalletPage({ balance, onBack, onBalanceChange }: WalletPageProps
     },
     onSuccess: (_, variables) => {
       refetchPending();
-      toast({ 
+      toast({
         title: variables.action === "approve" ? t("approved") : t("rejected"),
         description: variables.action === "approve" ? t("withdrawApproved") : t("withdrawRejected"),
       });
     },
     onError: (error: any) => {
-      toast({ 
-        title: t("error"), 
-        description: error.message, 
-        variant: "destructive" 
+      toast({
+        title: t("error"),
+        description: error.message,
+        variant: "destructive"
       });
     },
   });
@@ -263,16 +265,16 @@ export function WalletPage({ balance, onBack, onBalanceChange }: WalletPageProps
       onBalanceChange(data.newBalance);
       refetchUser();
       setPromoCode("");
-      toast({ 
-        title: t("promoActivated"), 
-        description: `+${data.bonus} USDT ${t("bonusAdded")}` 
+      toast({
+        title: t("promoActivated"),
+        description: `+${data.bonus} USDT ${t("bonusAdded")}`
       });
     },
     onError: (error: any) => {
-      toast({ 
-        title: t("error"), 
-        description: error.message || t("promoInvalidOrUsed"), 
-        variant: "destructive" 
+      toast({
+        title: t("error"),
+        description: error.message || t("promoInvalidOrUsed"),
+        variant: "destructive"
       });
     },
   });
@@ -303,33 +305,19 @@ export function WalletPage({ balance, onBack, onBalanceChange }: WalletPageProps
     },
   });
 
-  const convertStarsMutation = useMutation({
-    mutationFn: async (starsAmount: number) => {
-      const response = await apiRequest("POST", "/api/stars/convert", {
-        odejs: user?.id,
-        starsAmount,
-      });
-      if (!response.ok) {
-        const data = await response.json();
-        throw new Error(data.error || t("error"));
-      }
-      return response.json();
-    },
+  // Moves a leftover USD balance (from before Stars became the main currency) to Stars
+  const convertUsdMutation = useMutation({
+    mutationFn: async () => (await apiRequest("POST", "/api/wallet/convert-usd")).json(),
     onSuccess: (data: any) => {
-      onBalanceChange(data.newUsdBalance);
+      onBalanceChange(data.newStarsBalance);
       refetchUser();
       queryClient.invalidateQueries({ queryKey: USER_QUERY_KEY });
-      setConvertStarsAmount("");
-      toast({ 
-        title: "Конвертация успешна!", 
-        description: `${data.convertedStars} Stars → $${data.receivedUsd.toFixed(2)} USD` 
-      });
+      toast({ title: isRu ? "Готово" : "Done", description: isRu ? "Баланс переведён в Stars" : "Balance moved to Stars" });
     },
     onError: (error: any) => {
       toast({ title: t("error"), description: error.message, variant: "destructive" });
     },
   });
-
   const getStatusBadge = (status: string) => {
     switch (status) {
       case "approved":
@@ -341,9 +329,10 @@ export function WalletPage({ balance, onBack, onBalanceChange }: WalletPageProps
     }
   };
 
+  const MIN_WITHDRAW_STARS = 10 * STARS_PER_USD;
   const handleWithdraw = () => {
-    const amount = parseFloat(withdrawAmount);
-    if (amount > 0 && amount <= balance && withdrawAddress.trim() && selectedNetwork) {
+    const amount = Math.floor(parseFloat(withdrawAmount));
+    if (amount >= MIN_WITHDRAW_STARS && amount <= starsBalance && withdrawAddress.trim() && selectedNetwork) {
       withdrawMutation.mutate({ amount, address: withdrawAddress.trim(), network: selectedNetwork });
     }
   };
@@ -365,7 +354,7 @@ export function WalletPage({ balance, onBack, onBalanceChange }: WalletPageProps
         amount,
       });
       const data = await response.json();
-      
+
       if (data.invoiceLink) {
         const tg = (window as any).Telegram?.WebApp;
         if (tg?.openInvoice) {
@@ -411,37 +400,27 @@ export function WalletPage({ balance, onBack, onBalanceChange }: WalletPageProps
           <h1 className="text-2xl font-bold">{t("wallet")}</h1>
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
-          <Card className="bg-gradient-to-br from-green-500/20 to-emerald-500/5 border-green-500/20">
-            <CardContent className="pt-4 pb-4">
-              <div className="text-center">
-                <div className="flex items-center justify-center gap-1 mb-1">
-                  <Wallet className="w-4 h-4 text-green-400" />
-                  <p className="text-xs text-muted-foreground">USD</p>
-                </div>
-                <p className="text-2xl font-bold text-green-400" data-testid="text-balance-usd">
-                  ${balance.toFixed(2)}
-                </p>
-              </div>
-            </CardContent>
-          </Card>
-          <Card className="bg-gradient-to-br from-yellow-500/20 to-amber-500/5 border-yellow-500/20">
-            <CardContent className="pt-4 pb-4">
-              <div className="text-center">
-                <div className="flex items-center justify-center gap-1 mb-1">
-                  <Star className="w-4 h-4 text-yellow-400 fill-yellow-400" />
-                  <p className="text-xs text-muted-foreground">Stars</p>
-                </div>
-                <p className="text-2xl font-bold text-yellow-400" data-testid="text-balance-stars">
-                  {starsBalance}
-                </p>
-              </div>
-            </CardContent>
-          </Card>
+        <div className="panel relative overflow-hidden p-5 text-center">
+          <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_0%,hsl(43_96%_56%/0.18),transparent_60%)]" />
+          <p className="relative text-xs text-muted-foreground">{isRu ? "Баланс" : "Balance"}</p>
+          <div className="relative mt-1" data-testid="text-balance-stars">
+            <Stars value={starsBalance} className="text-3xl" iconClass="w-7 h-7" />
+          </div>
+          <p className="relative text-[11px] text-muted-foreground mt-1">1 USD = {STARS_PER_USD} ★</p>
+          {balance > 0 && (
+            <button
+              className="relative mt-3 text-xs px-3 py-1.5 rounded-lg panel-soft"
+              disabled={convertUsdMutation.isPending}
+              onClick={() => convertUsdMutation.mutate()}
+              data-testid="button-convert-usd"
+            >
+              {isRu ? `Перевести остаток $${balance.toFixed(2)} в ${formatStars(balance * STARS_PER_USD)} ★` : `Move $${balance.toFixed(2)} to ${formatStars(balance * STARS_PER_USD)} ★`}
+            </button>
+          )}
         </div>
 
-        <Tabs defaultValue={isAdmin ? "requests" : "deposit"}>
-          <TabsList className={`grid w-full ${isAdmin ? "grid-cols-5" : "grid-cols-4"}`}>
+        <Tabs defaultValue={isAdmin ? "requests" : "stars"}>
+          <TabsList className="flex w-full overflow-x-auto no-scrollbar justify-start h-auto">
             {isAdmin && (
               <TabsTrigger value="requests" data-testid="tab-requests" className="relative">
                 <Shield className="w-4 h-4 mr-1" />
@@ -453,9 +432,17 @@ export function WalletPage({ balance, onBack, onBalanceChange }: WalletPageProps
                 )}
               </TabsTrigger>
             )}
+            <TabsTrigger value="stars" data-testid="tab-stars">
+              <Star className="w-4 h-4 mr-1 fill-yellow-400 text-yellow-400" />
+              Stars
+            </TabsTrigger>
+            <TabsTrigger value="gifts" data-testid="tab-gifts">
+              <Gift className="w-4 h-4 mr-1" />
+              NFT
+            </TabsTrigger>
             <TabsTrigger value="deposit" data-testid="tab-deposit">
               <ArrowDownLeft className="w-4 h-4 mr-1" />
-              {t("deposit")}
+              {isRu ? "Крипта" : "Crypto"}
             </TabsTrigger>
             <TabsTrigger value="promo" data-testid="tab-promo">
               <Ticket className="w-4 h-4 mr-1" />
@@ -465,12 +452,12 @@ export function WalletPage({ balance, onBack, onBalanceChange }: WalletPageProps
               <ArrowUpRight className="w-4 h-4 mr-1" />
               {t("withdraw")}
             </TabsTrigger>
-            <TabsTrigger value="stars" data-testid="tab-stars">
-              <Star className="w-4 h-4 mr-1 fill-yellow-400 text-yellow-400" />
-              Stars
-            </TabsTrigger>
           </TabsList>
-          
+
+          <TabsContent value="gifts">
+            <GiftDepositCard />
+          </TabsContent>
+
           {isAdmin && (
             <TabsContent value="requests">
               <Card className="border-primary/30">
@@ -500,7 +487,7 @@ export function WalletPage({ balance, onBack, onBalanceChange }: WalletPageProps
                               <div className="flex items-center gap-2">
                                 <User className="w-4 h-4 text-muted-foreground" />
                                 <span className="font-medium">
-                                  {w.user?.firstName || t("user")} 
+                                  {w.user?.firstName || t("user")}
                                   {w.user?.username && <span className="text-muted-foreground ml-1">@{w.user.username}</span>}
                                 </span>
                               </div>
@@ -510,12 +497,12 @@ export function WalletPage({ balance, onBack, onBalanceChange }: WalletPageProps
                               <Clock className="w-3 h-3 mr-1" /> {t("pending")}
                             </Badge>
                           </div>
-                          
+
                           <div className="p-2 bg-background/50 rounded border">
                             <p className="text-xs text-muted-foreground mb-1">{t("withdrawAddress")}:</p>
                             <code className="text-xs font-mono break-all">{w.walletAddress}</code>
                           </div>
-                          
+
                           <div className="flex gap-2">
                             <Button
                               className="flex-1"
@@ -538,7 +525,7 @@ export function WalletPage({ balance, onBack, onBalanceChange }: WalletPageProps
                               {t("reject")}
                             </Button>
                           </div>
-                          
+
                           <p className="text-xs text-muted-foreground">
                             {t("createdAt")}: {new Date(w.createdAt).toLocaleString()}
                           </p>
@@ -549,7 +536,7 @@ export function WalletPage({ balance, onBack, onBalanceChange }: WalletPageProps
               </Card>
             </TabsContent>
           )}
-          
+
           <TabsContent value="deposit">
             {/* TON Connect Wallet Section */}
             <TonWalletSection onCopy={() => toast({ title: t("copied"), description: "TON Address" })} />
@@ -563,9 +550,9 @@ export function WalletPage({ balance, onBack, onBalanceChange }: WalletPageProps
               </CardHeader>
               <CardContent className="space-y-4">
                 <p className="text-sm text-muted-foreground">
-                  {t("sendCryptoToAddress")}
+                  {t("sendCryptoToAddress")} {isRu ? `Зачисление в Stars по курсу 1 USD = ${STARS_PER_USD} ★.` : `Credited in Stars at 1 USD = ${STARS_PER_USD} ★.`}
                 </p>
-                
+
                 {!tonAddress && !trc20Address && (
                   <p className="text-sm text-yellow-400" data-testid="text-deposit-unavailable">
                     {isRu ? "Пополнение криптовалютой временно недоступно" : "Crypto deposits are temporarily unavailable"}
@@ -656,7 +643,7 @@ export function WalletPage({ balance, onBack, onBalanceChange }: WalletPageProps
                       <div className="space-y-1 pt-2">
                         {myDeposits.slice(0, 5).map((d) => (
                           <div key={d.id} className="flex items-center justify-between text-xs" data-testid={`row-deposit-${d.id}`}>
-                            <span>{d.network.toUpperCase()} ${Number(d.amount).toFixed(2)}</span>
+                            <span>{d.network.toUpperCase()} ${Number(d.amount).toFixed(2)} → {formatStars(Number(d.amount) * STARS_PER_USD)} ★</span>
                             <Badge variant={d.status === "approved" ? "default" : d.status === "rejected" ? "destructive" : "secondary"}>
                               {d.status}
                             </Badge>
@@ -679,7 +666,7 @@ export function WalletPage({ balance, onBack, onBalanceChange }: WalletPageProps
               </CardContent>
             </Card>
           </TabsContent>
-          
+
           <TabsContent value="promo">
             <Card>
               <CardHeader>
@@ -716,7 +703,7 @@ export function WalletPage({ balance, onBack, onBalanceChange }: WalletPageProps
               </CardContent>
             </Card>
           </TabsContent>
-          
+
           <TabsContent value="withdraw">
             <Card>
               <CardHeader>
@@ -729,7 +716,7 @@ export function WalletPage({ balance, onBack, onBalanceChange }: WalletPageProps
                 <p className="text-sm text-muted-foreground">
                   {t("selectNetworkAndAddress")}
                 </p>
-                
+
                 {/* Network Selection */}
                 <div className="space-y-2">
                   <p className="text-sm font-medium">{t("withdrawNetwork")}:</p>
@@ -749,7 +736,7 @@ export function WalletPage({ balance, onBack, onBalanceChange }: WalletPageProps
                     ))}
                   </div>
                 </div>
-                
+
                 <Input
                   placeholder={t("walletAddressPlaceholder")}
                   value={withdrawAddress}
@@ -759,20 +746,20 @@ export function WalletPage({ balance, onBack, onBalanceChange }: WalletPageProps
                 <div className="flex gap-2">
                   <Input
                     type="number"
-                    placeholder={t("amountUsdt")}
+                    placeholder={isRu ? "Сумма в Stars" : "Amount in Stars"}
                     value={withdrawAmount}
                     onChange={(e) => setWithdrawAmount(e.target.value)}
-                    max={balance}
+                    max={starsBalance}
                     data-testid="input-withdraw-amount"
                   />
                   <Button
                     onClick={handleWithdraw}
                     disabled={
-                      !withdrawAmount || 
+                      !withdrawAmount ||
                       !withdrawAddress.trim() ||
                       !selectedNetwork ||
-                      parseFloat(withdrawAmount) > balance || 
-                      parseFloat(withdrawAmount) <= 0 ||
+                      parseFloat(withdrawAmount) > starsBalance ||
+                      parseFloat(withdrawAmount) < MIN_WITHDRAW_STARS ||
                       withdrawMutation.isPending
                     }
                     data-testid="button-withdraw"
@@ -781,21 +768,22 @@ export function WalletPage({ balance, onBack, onBalanceChange }: WalletPageProps
                   </Button>
                 </div>
                 <div className="flex gap-2">
-                  {[10, 50, 100].map((amount) => (
+                  {[500, 2500, 5000].map((amount) => (
                     <Button
                       key={amount}
                       variant="outline"
                       size="sm"
                       onClick={() => setWithdrawAmount(amount.toString())}
-                      disabled={amount > balance}
+                      disabled={amount > starsBalance}
                       data-testid={`button-withdraw-${amount}`}
                     >
-                      {amount} USDT
+                      {formatStars(amount)} ★
                     </Button>
                   ))}
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  {t("availableBalance")}: {balance.toFixed(2)} USDT • {t("minimumUsdt")}: 10 USDT
+                  {t("availableBalance")}: {formatStars(starsBalance)} ★ • {isRu ? "Минимум" : "Minimum"}: {MIN_WITHDRAW_STARS} ★
+                  {parseFloat(withdrawAmount) > 0 && <> • {isRu ? "К выплате" : "Payout"}: <b className="text-foreground">{(Math.floor(parseFloat(withdrawAmount)) / STARS_PER_USD).toFixed(2)} USDT</b></>}
                 </p>
                 <div className="p-3 bg-yellow-500/10 rounded-lg border border-yellow-500/20 space-y-2">
                   <p className="text-xs text-yellow-400 font-medium">
@@ -809,91 +797,9 @@ export function WalletPage({ balance, onBack, onBalanceChange }: WalletPageProps
               </CardContent>
             </Card>
           </TabsContent>
-          
+
           <TabsContent value="stars">
             <div className="space-y-4">
-              {/* Convert Stars to USD */}
-              <Card className="border-green-500/30">
-                <CardHeader className="pb-3">
-                  <CardTitle className="flex items-center gap-2 text-lg">
-                    <RefreshCw className="w-5 h-5 text-green-400" />
-                    Конвертировать Stars → USD
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  <div className="p-3 bg-gradient-to-r from-yellow-500/10 to-green-500/10 rounded-lg border border-yellow-500/20">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <Star className="w-4 h-4 text-yellow-400 fill-yellow-400" />
-                        <span className="text-sm">100 Stars</span>
-                      </div>
-                      <span className="text-muted-foreground">=</span>
-                      <div className="flex items-center gap-2">
-                        <Wallet className="w-4 h-4 text-green-400" />
-                        <span className="text-sm text-green-400 font-bold">$2.00 USD</span>
-                      </div>
-                    </div>
-                  </div>
-                  
-                  <div className="flex gap-2">
-                    <Input
-                      type="number"
-                      placeholder="Количество Stars"
-                      value={convertStarsAmount}
-                      onChange={(e) => setConvertStarsAmount(e.target.value)}
-                      max={starsBalance}
-                      data-testid="input-convert-stars"
-                    />
-                    <Button
-                      onClick={() => convertStarsMutation.mutate(parseInt(convertStarsAmount))}
-                      disabled={
-                        !convertStarsAmount || 
-                        parseInt(convertStarsAmount) < 50 ||
-                        parseInt(convertStarsAmount) > starsBalance ||
-                        convertStarsMutation.isPending
-                      }
-                      className="bg-gradient-to-r from-yellow-500 to-green-500 text-black font-semibold"
-                      data-testid="button-convert-stars"
-                    >
-                      {convertStarsMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : "Конвертировать"}
-                    </Button>
-                  </div>
-                  
-                  <div className="flex gap-2 flex-wrap">
-                    {[50, 100, 500, 1000].map((amount) => (
-                      <Button
-                        key={amount}
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setConvertStarsAmount(amount.toString())}
-                        disabled={amount > starsBalance}
-                        data-testid={`button-convert-${amount}`}
-                      >
-                        {amount} Stars
-                      </Button>
-                    ))}
-                    {starsBalance > 0 && (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setConvertStarsAmount(starsBalance.toString())}
-                        data-testid="button-convert-all"
-                      >
-                        Все ({starsBalance})
-                      </Button>
-                    )}
-                  </div>
-                  
-                  <p className="text-xs text-muted-foreground">
-                    Баланс Stars: <span className="text-yellow-400 font-bold">{starsBalance}</span> • 
-                    Получите: <span className="text-green-400 font-bold">${((parseInt(convertStarsAmount) || 0) / 50).toFixed(2)} USD</span>
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    Минимум для конвертации: 50 Stars ($1 USD)
-                  </p>
-                </CardContent>
-              </Card>
-
               {/* Buy Stars */}
               <Card className="border-yellow-500/30">
                 <CardHeader className="pb-3">
@@ -906,7 +812,7 @@ export function WalletPage({ balance, onBack, onBalanceChange }: WalletPageProps
                   <p className="text-sm text-muted-foreground">
                     Введите количество Stars для покупки через Telegram.
                   </p>
-                  
+
                   <div className="flex gap-2">
                     <Input
                       type="number"
@@ -919,7 +825,7 @@ export function WalletPage({ balance, onBack, onBalanceChange }: WalletPageProps
                     <Button
                       onClick={() => handleBuyStars(parseInt(customStarsAmount))}
                       disabled={
-                        !customStarsAmount || 
+                        !customStarsAmount ||
                         parseInt(customStarsAmount) < 1 ||
                         loadingStarsPackage !== null
                       }
@@ -929,7 +835,7 @@ export function WalletPage({ balance, onBack, onBalanceChange }: WalletPageProps
                       {loadingStarsPackage !== null ? <Loader2 className="w-4 h-4 animate-spin" /> : "Купить"}
                     </Button>
                   </div>
-                  
+
                   <div className="flex gap-2 flex-wrap">
                     {[50, 100, 250, 500, 1000].map((amount) => (
                       <Button
@@ -944,7 +850,7 @@ export function WalletPage({ balance, onBack, onBalanceChange }: WalletPageProps
                       </Button>
                     ))}
                   </div>
-                  
+
                   {!isTelegram && (
                     <div className="p-3 bg-red-500/10 rounded-lg border border-red-500/20">
                       <p className="text-xs text-red-400">

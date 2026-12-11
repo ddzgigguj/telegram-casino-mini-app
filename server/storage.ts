@@ -6,7 +6,7 @@ import {
   type GameRound, type Deposit, type Currency,
   users, bets, withdrawals, settings, promoCodes, promoCodeUsage, balanceHistory, pokerTables, pokerSeats,
   pokerHands, tournaments, tournamentEntries, chatMessages, raffles, raffleEntries, raffleWinners,
-  userSlotSessions, gameRounds, deposits, starsPayments, calculateVipTier, hasVipChatAccess, roundMoney,
+  userSlotSessions, gameRounds, deposits, starsPayments, calculateVipTier, hasVipChatAccess, roundMoney, STARS_PER_USD,
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, desc, and, gte, or, sql, isNull, inArray } from "drizzle-orm";
@@ -34,7 +34,12 @@ export class ConflictError extends Error {
 }
 
 // Stars are converted at this rate everywhere (50 Stars = $1)
-export const STARS_PER_USD = 50;
+export { STARS_PER_USD };
+/** Free balance for a new player (same as the old $1). */
+const WELCOME_STARS = STARS_PER_USD;
+function toStars(usd: number): number {
+  return roundMoney(usd * STARS_PER_USD);
+}
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Executor = typeof db | Tx;
@@ -104,7 +109,8 @@ export class DatabaseStorage {
         firstName: profile.firstName,
         lastName: profile.lastName,
         photoUrl: profile.photoUrl,
-        balance: 1,
+        balance: 0,
+        starsBalance: WELCOME_STARS,
         isAdmin: profile.isAdmin === true,
       })
       .onConflictDoUpdate({ target: users.telegramId, set: update })
@@ -261,9 +267,10 @@ export class DatabaseStorage {
     return db.select().from(bets).orderBy(desc(bets.createdAt)).limit(clampLimit(limit, 20));
   }
 
+  /** Total stake in USD equivalent (Stars bets are converted at STARS_PER_USD). */
   async getTotalWagered(odejs: string): Promise<number> {
     const [row] = await db
-      .select({ total: sql<string>`coalesce(sum(${bets.amount}), 0)` })
+      .select({ total: sql<string>`coalesce(sum(case when ${bets.currency} = 'stars' then ${bets.amount} / ${STARS_PER_USD} else ${bets.amount} end), 0)` })
       .from(bets)
       .where(eq(bets.odejs, odejs));
     return Number(row?.total ?? 0);
@@ -366,10 +373,14 @@ export class DatabaseStorage {
 
   // ============ WITHDRAWALS ============
 
-  /** Debit and withdrawal request in one transaction (no double withdraw). */
-  async requestWithdrawal(userId: string, amount: number, walletAddress: string): Promise<{ withdrawal: Withdrawal; user: User }> {
+  /**
+   * Debit and withdrawal request in one transaction (no double withdraw).
+   * The player withdraws Stars; the request stores the USD amount to pay out.
+   */
+  async requestWithdrawal(userId: string, starsAmount: number, walletAddress: string): Promise<{ withdrawal: Withdrawal; user: User }> {
     return db.transaction(async (tx) => {
-      const user = await this.adjustBalance(userId, -amount, "usd", "withdraw", "Withdrawal request", tx);
+      const user = await this.adjustBalance(userId, -starsAmount, "stars", "withdraw", "Withdrawal request", tx);
+      const amount = roundMoney(starsAmount / STARS_PER_USD);
       const [withdrawal] = await tx.insert(withdrawals).values({ odejs: userId, amount, walletAddress, status: "pending" }).returning();
       return { withdrawal, user };
     });
@@ -396,7 +407,7 @@ export class DatabaseStorage {
         .returning();
       if (!withdrawal) return undefined;
       if (status === "rejected") {
-        await this.adjustBalance(withdrawal.odejs, withdrawal.amount, "usd", "withdraw_refund", "Withdrawal rejected", tx);
+        await this.adjustBalance(withdrawal.odejs, toStars(withdrawal.amount), "stars", "withdraw_refund", "Withdrawal rejected", tx);
       }
       return withdrawal;
     });
@@ -440,7 +451,7 @@ export class DatabaseStorage {
         .returning();
       if (!deposit) return undefined;
       if (approve && deposit.amount > 0) {
-        await this.adjustBalance(deposit.odejs, deposit.amount, "usd", "deposit", `${deposit.network.toUpperCase()} deposit ${deposit.txHash}`, tx);
+        await this.adjustBalance(deposit.odejs, toStars(deposit.amount), "stars", "deposit", `${deposit.network.toUpperCase()} deposit $${deposit.amount} ${deposit.txHash}`, tx);
         await this.recordDepositTotals(deposit.odejs, deposit.amount, tx);
       }
       return deposit;
@@ -485,10 +496,15 @@ export class DatabaseStorage {
     }
   }
 
-  async convertStarsToUsd(userId: string, starsAmount: number): Promise<User> {
+  /** Moves any USD left on the account to the Stars balance (Stars are the main currency now). */
+  async convertUsdToStars(userId: string): Promise<User> {
     return db.transaction(async (tx) => {
-      await this.adjustBalance(userId, -starsAmount, "stars", "stars_convert", `Converted ${starsAmount} Stars`, tx);
-      return this.adjustBalance(userId, roundMoney(starsAmount / STARS_PER_USD), "usd", "stars_convert", `From ${starsAmount} Stars`, tx);
+      const [user] = await tx.select().from(users).where(eq(users.id, userId)).for("update");
+      if (!user) throw new NotFoundError("User not found");
+      const usd = user.balance || 0;
+      if (!(usd > 0)) return user;
+      await this.adjustBalance(userId, -usd, "usd", "currency_convert", `Converted $${usd} to Stars`, tx);
+      return this.adjustBalance(userId, toStars(usd), "stars", "currency_convert", `From $${usd}`, tx);
     });
   }
 
@@ -607,15 +623,17 @@ export class DatabaseStorage {
         throw error;
       }
 
-      const currency: Currency = promo.rewardType === "stars" ? "stars" : "usd";
-      const user = await this.adjustBalance(userId, promo.bonusAmount, currency, "promo", `Promo code ${promo.code}`, tx);
+      // Promo codes created in USD are paid in Stars at the fixed rate
+      const reward = promo.rewardType === "stars" ? promo.bonusAmount : toStars(promo.bonusAmount);
+      const user = await this.adjustBalance(userId, reward, "stars", "promo", `Promo code ${promo.code}`, tx);
       return { promo, user };
     });
   }
 
   // ============ REFERRALS (G-10, D-05) ============
 
-  static readonly REFERRAL_BONUS = 5;
+  /** Sign-up bonus for both sides, in Stars. */
+  static readonly REFERRAL_BONUS = 250;
 
   /** referredBy is written atomically with the bonuses; a second application is impossible. */
   async applyReferral(userId: string, referralCode: string): Promise<User> {
@@ -631,8 +649,8 @@ export class DatabaseStorage {
       if (!claimed) throw new ConflictError("Already used a referral code");
 
       const bonus = DatabaseStorage.REFERRAL_BONUS;
-      const user = await this.adjustBalance(userId, bonus, "usd", "referral_bonus", "Referral sign-up bonus", tx);
-      await this.adjustBalance(referrer.id, bonus, "usd", "referral_bonus", "Bonus for invited friend", tx);
+      const user = await this.adjustBalance(userId, bonus, "stars", "referral_bonus", "Referral sign-up bonus", tx);
+      await this.adjustBalance(referrer.id, bonus, "stars", "referral_bonus", "Bonus for invited friend", tx);
       await tx.update(users)
         .set({
           referralCount: sql`coalesce(${users.referralCount}, 0) + 1`,
@@ -671,17 +689,17 @@ export class DatabaseStorage {
   }
 
   async withdrawReferralBalance(userId: string): Promise<{ success: boolean; error?: string; newBalance?: number; newReferralBalance?: number }> {
-    const MIN_REFERRAL_WITHDRAW = 50;
+    const MIN_REFERRAL_WITHDRAW = 500; // Stars
     return db.transaction(async (tx) => {
       const [user] = await tx.select().from(users).where(eq(users.id, userId)).for("update");
       if (!user) return { success: false, error: "User not found" };
       const referralBalance = user.referralBalance || 0;
       if (referralBalance < MIN_REFERRAL_WITHDRAW) {
-        return { success: false, error: `Minimum $${MIN_REFERRAL_WITHDRAW} required. Current: $${referralBalance.toFixed(2)}` };
+        return { success: false, error: `Minimum ${MIN_REFERRAL_WITHDRAW} Stars required. Current: ${referralBalance}` };
       }
       await tx.update(users).set({ referralBalance: 0 }).where(eq(users.id, userId));
-      const updated = await this.adjustBalance(userId, referralBalance, "usd", "referral_withdraw", `Transferred $${referralBalance.toFixed(2)} from referral earnings`, tx);
-      return { success: true, newBalance: updated.balance, newReferralBalance: 0 };
+      const updated = await this.adjustBalance(userId, referralBalance, "stars", "referral_withdraw", `Transferred ${referralBalance} Stars from referral earnings`, tx);
+      return { success: true, newBalance: updated.starsBalance, newReferralBalance: 0 };
     });
   }
 
@@ -703,7 +721,7 @@ export class DatabaseStorage {
         return { success: false, error: "Already spun today", nextSpinAt };
       }
       const user = prize > 0
-        ? await this.adjustBalance(id, prize, "usd", "wheel", `Daily wheel prize: $${prize}`, tx)
+        ? await this.adjustBalance(id, prize, "stars", "wheel", `Daily wheel prize: ${prize} Stars`, tx)
         : claimed;
       return { success: true, user };
     });
@@ -739,7 +757,8 @@ export class DatabaseStorage {
   async acquireSeatWithBuyIn(tableId: string, tableName: string, odejs: string, seatNumber: number, buyIn: number): Promise<{ success: boolean; seat?: PokerSeat; error?: string; existingSeat?: PokerSeat }> {
     try {
       return await db.transaction(async (tx) => {
-        await this.adjustBalance(odejs, -buyIn, "usd", "poker_buyin", `Poker buy-in at ${tableName}`, tx);
+        // Poker chips stay priced in $; the buy-in is paid in Stars at the fixed rate
+        await this.adjustBalance(odejs, -toStars(buyIn), "stars", "poker_buyin", `Poker buy-in at ${tableName}`, tx);
         const [seat] = await tx.insert(pokerSeats).values({ tableId, odejs, seatNumber, chipStack: buyIn }).returning();
         return { success: true, seat };
       });
@@ -772,7 +791,7 @@ export class DatabaseStorage {
         .returning({ id: pokerSeats.id });
       if (rows.length === 0) return false;
       if (amount > 0 && !odejs.startsWith("bot_")) {
-        await this.adjustBalance(odejs, amount, "usd", "poker_cashout", "Poker cashout", tx);
+        await this.adjustBalance(odejs, toStars(amount), "stars", "poker_cashout", "Poker cashout", tx);
       }
       return true;
     });
@@ -802,7 +821,7 @@ export class DatabaseStorage {
   /** Rebuy debit and seat stack update in one transaction. */
   async rebuySeat(tableId: string, tableName: string, odejs: string, amount: number): Promise<void> {
     await db.transaction(async (tx) => {
-      await this.adjustBalance(odejs, -amount, "usd", "poker_rebuy", `Poker rebuy at ${tableName}`, tx);
+      await this.adjustBalance(odejs, -toStars(amount), "stars", "poker_rebuy", `Poker rebuy at ${tableName}`, tx);
       await tx.update(pokerSeats)
         .set({ chipStack: sql`${pokerSeats.chipStack} + ${roundMoney(amount)}` })
         .where(and(eq(pokerSeats.tableId, tableId), eq(pokerSeats.odejs, odejs), eq(pokerSeats.isActive, true)));
@@ -836,7 +855,7 @@ export class DatabaseStorage {
   /** Returns buy-ins that were charged for Spin&Go but never refunded (feature is disabled). Idempotent. */
   async refundUnfinishedSpinGoBuyIns(): Promise<number> {
     const rows = await db
-      .select({ userId: balanceHistory.odejs, net: sql<string>`sum(${balanceHistory.amount})` })
+      .select({ userId: balanceHistory.odejs, net: sql<string>`sum(case when ${balanceHistory.currency} = 'stars' then ${balanceHistory.amount} / ${STARS_PER_USD} else ${balanceHistory.amount} end)` })
       .from(balanceHistory)
       .where(inArray(balanceHistory.type, ["spingo_buyin", "spingo_refund"]))
       .groupBy(balanceHistory.odejs);
@@ -846,7 +865,7 @@ export class DatabaseStorage {
       if (net < 0) {
         const exists = await this.getUser(row.userId);
         if (!exists) continue;
-        await this.adjustBalance(row.userId, -net, "usd", "spingo_refund", "Spin&Go disabled: buy-in returned");
+        await this.adjustBalance(row.userId, toStars(-net), "stars", "spingo_refund", "Spin&Go disabled: buy-in returned");
         refunded++;
       }
     }
@@ -911,7 +930,7 @@ export class DatabaseStorage {
         throw error;
       }
       if (tournament.entryFee > 0) {
-        await this.adjustBalance(userId, -tournament.entryFee, "usd", "tournament_entry", `Entry fee for ${tournament.name}`, tx);
+        await this.adjustBalance(userId, -toStars(tournament.entryFee), "stars", "tournament_entry", `Entry fee for ${tournament.name}`, tx);
       }
       return entry;
     });

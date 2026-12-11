@@ -1,3 +1,4 @@
+import { formatStars } from "@/lib/stars";
 import { USER_QUERY_KEY } from "@/lib/auth";
 import { createContext, useContext, useState, useEffect, useCallback } from "react";
 import { useTelegram } from "./TelegramProvider";
@@ -11,8 +12,8 @@ interface CurrencyContextType {
   balance: number;
   starsBalance: number;
   currentBalance: number;
-  gameBalance: number; // Always USD - Stars cannot be used for games
-  gameCurrency: "usd"; // Games always use USD
+  gameBalance: number; // Stars balance used by every game
+  gameCurrency: "stars"; // Stars are the main currency
   isLoading: boolean;
   isGameActive: boolean;
   setGameActive: (active: boolean) => void;
@@ -22,7 +23,7 @@ const CurrencyContext = createContext<CurrencyContextType | null>(null);
 
 export function CurrencyProvider({ children }: { children: React.ReactNode }) {
   const { user, refetchUser } = useTelegram();
-  const [currency, setCurrencyState] = useState<Currency>("usd");
+  const [currency, setCurrencyState] = useState<Currency>("stars");
   const [isLoading, setIsLoading] = useState(false);
   const [isGameActive, setGameActive] = useState(false);
 
@@ -61,8 +62,8 @@ export function CurrencyProvider({ children }: { children: React.ReactNode }) {
   const starsBalance = user?.starsBalance ?? 0;
   const currentBalance = currency === "usd" ? balance : starsBalance;
   // Games always use USD - Stars are only for conversion
-  const gameBalance = balance;
-  const gameCurrency = "usd" as const;
+  const gameBalance = starsBalance;
+  const gameCurrency = "stars" as const;
 
   return (
     <CurrencyContext.Provider value={{
@@ -94,7 +95,7 @@ export function useCurrency() {
 export function formatCurrencyAmount(amount: number, currency: "usd" | "stars", showPlus = false): string {
   const prefix = showPlus && amount > 0 ? "+" : "";
   if (currency === "stars") {
-    return `${prefix}${Math.floor(amount)} ⭐`;
+    return `${prefix}${formatStars(amount)} ★`;
   }
   return `${prefix}$${amount.toFixed(2)}`;
 }
@@ -113,7 +114,7 @@ export function CurrencyAmount({
 }) {
   const isStars = currency === "stars";
   const prefix = showPlus && amount > 0 ? "+" : "";
-  const formattedAmount = isStars ? Math.floor(amount) : amount.toFixed(2);
+  const formattedAmount = isStars ? formatStars(amount) : amount.toFixed(2);
   
   return (
     <span className={`inline-flex items-center gap-0.5 ${className}`}>

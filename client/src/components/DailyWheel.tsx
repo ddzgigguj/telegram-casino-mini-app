@@ -71,8 +71,8 @@ export function DailyWheel({ odejs, isOpen, onClose, onBalanceUpdate }: DailyWhe
             toast({
               title: language === "ru" ? "Поздравляем!" : "Congratulations!",
               description: language === "ru" 
-                ? `Вы выиграли $${data.prize.toFixed(2)}!` 
-                : `You won $${data.prize.toFixed(2)}!`,
+                ? `Вы выиграли ${data.prize} ★!` 
+                : `You won ${data.prize} ★!`,
             });
           } else {
             toast({
@@ -165,7 +165,7 @@ export function DailyWheel({ odejs, isOpen, onClose, onBalanceUpdate }: DailyWhe
                   {language === "ru" ? "КОЛЕСО ФОРТУНЫ" : "WHEEL OF FORTUNE"}
                 </h2>
                 <p className="text-xs text-amber-400 font-medium">
-                  {language === "ru" ? "Выиграй до $100!" : "Win up to $100!"}
+                  {language === "ru" ? "Выиграй до 600 ★!" : "Win up to 600 ★!"}
                 </p>
               </div>
             </div>
@@ -292,7 +292,7 @@ export function DailyWheel({ odejs, isOpen, onClose, onBalanceUpdate }: DailyWhe
             <div className="inline-flex items-center gap-2 px-3 py-1.5 bg-purple-600/20 border border-purple-500/30 rounded-full">
               <span className="w-2 h-2 bg-purple-500 rounded-full animate-pulse" />
               <span className="text-xs font-bold text-purple-400">
-                {language === "ru" ? "МАКС $12.00" : "MAX $12.00"}
+                {language === "ru" ? "МАКС 600 ★" : "MAX 600 ★"}
               </span>
               <span className="w-2 h-2 bg-purple-500 rounded-full animate-pulse" />
             </div>

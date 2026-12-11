@@ -1,3 +1,4 @@
+import { formatStars } from "@/lib/stars";
 import { USER_QUERY_KEY } from "@/lib/auth";
 import { useState, useRef, useEffect, useCallback } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -92,7 +93,7 @@ const PAYLINES = [
   [[3,0],[2,1],[2,2],[2,3],[3,4]],
 ];
 
-const BET_AMOUNTS = [0.10, 0.20, 0.50, 1.00, 2.00, 5.00, 7.00, 10.00, 20.00, 50.00, 100.00];
+const BET_AMOUNTS = [5, 10, 25, 50, 100, 250, 350, 500, 1000, 2500, 5000]; // Stars
 
 interface GridCell {
   symbolIndex: number;
@@ -421,7 +422,7 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
       const response = await apiRequest("POST", "/api/games/luxe/spin", {
         amount: betAmount,
         isBonusSpin,
-        currency: "usd",
+        currency: "stars",
       });
       
       return { ...await response.json(), betAmount, wasBonusSpin: isBonusSpin };
@@ -445,7 +446,7 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
           if (data.winningPaylines && data.winningPaylines.length > 0) {
             const topWin = data.winningPaylines.sort((a: any, b: any) => b.payout - a.payout)[0];
             const symbol = SYMBOLS[topWin.symbolIndex];
-            setWinningSymbolName(`${topWin.matchCount}x ${symbol.name} - $${topWin.payout.toFixed(2)}`);
+            setWinningSymbolName(`${topWin.matchCount}x ${symbol.name} - ${formatStars(topWin.payout)} ★`);
           } else {
             setWinningSymbolName("");
           }
@@ -497,7 +498,7 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
           
           if (finalSpinsRemaining <= 0) {
             setTimeout(() => {
-              setBigWinType(`TOTAL WIN: $${newTotalWin.toFixed(2)}`);
+              setBigWinType(`TOTAL WIN: ${formatStars(newTotalWin)} ★`);
               setShowBigWin(true);
               setTimeout(() => {
                 setShowBigWin(false);
@@ -609,7 +610,7 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
       const response = await apiRequest("POST", "/api/games/luxe/buy-bonus", {
         betAmount: currentBet,
         bonusType,
-        currency: "usd",
+        currency: "stars",
       });
       return response.json();
     },
@@ -652,7 +653,7 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
     if (balance < cost) {
       toast({
         title: "Insufficient balance",
-        description: `Need $${cost.toFixed(2)} to buy this bonus`,
+        description: `Need ${formatStars(cost)} ★ to buy this bonus`,
         variant: "destructive",
       });
       return;
@@ -839,7 +840,7 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
                     <SymbolIcon symbolId={SYMBOLS[selectedSymbol.index]?.id || "gem"} size={48} />
                     <div>
                       <div className="text-lg font-bold text-[#D4AF37]" data-testid="text-symbol-name">{selectedSymbol.name}</div>
-                      <div className="text-xs text-white/50" data-testid="text-current-bet">Bet: ${currentBet.toFixed(2)}</div>
+                      <div className="text-xs text-white/50" data-testid="text-current-bet">Bet: {formatStars(currentBet)} ★</div>
                     </div>
                   </div>
                   <button 
@@ -856,19 +857,19 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
                   {selectedSymbol.payouts[2] > 0 && (
                     <div className="flex justify-between items-center bg-[#252525] rounded px-3 py-2" data-testid="text-payout-3x">
                       <span className="text-white">3x</span>
-                      <span className="text-[#D4AF37] font-bold">${selectedSymbol.payouts[2].toFixed(2)}</span>
+                      <span className="text-[#D4AF37] font-bold">{formatStars(selectedSymbol.payouts[2])} ★</span>
                     </div>
                   )}
                   {selectedSymbol.payouts[3] > 0 && (
                     <div className="flex justify-between items-center bg-[#252525] rounded px-3 py-2" data-testid="text-payout-4x">
                       <span className="text-white">4x</span>
-                      <span className="text-[#D4AF37] font-bold">${selectedSymbol.payouts[3].toFixed(2)}</span>
+                      <span className="text-[#D4AF37] font-bold">{formatStars(selectedSymbol.payouts[3])} ★</span>
                     </div>
                   )}
                   {selectedSymbol.payouts[4] > 0 && (
                     <div className="flex justify-between items-center bg-[#252525] rounded px-3 py-2" data-testid="text-payout-5x">
                       <span className="text-white">5x</span>
-                      <span className="text-[#D4AF37] font-bold">${selectedSymbol.payouts[4].toFixed(2)}</span>
+                      <span className="text-[#D4AF37] font-bold">{formatStars(selectedSymbol.payouts[4])} ★</span>
                     </div>
                   )}
                   {selectedSymbol.payouts[2] === 0 && selectedSymbol.payouts[3] === 0 && selectedSymbol.payouts[4] === 0 && (
@@ -894,7 +895,7 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
           <div className="flex-1 flex justify-center gap-4">
             <div className="text-center bg-[#1a1a1a] border border-[#333] rounded px-4 py-1">
               <div className="text-[9px] text-white/50 uppercase tracking-wider">Total Win</div>
-              <div className="text-sm font-bold text-white">${totalWin.toFixed(2)}</div>
+              <div className="text-sm font-bold text-white">{formatStars(totalWin)} ★</div>
             </div>
             <div className="text-center bg-[#1a1a1a] border border-[#333] rounded px-4 py-1">
               <div className="text-[9px] text-white/50 uppercase tracking-wider">Free Spins</div>
@@ -981,14 +982,14 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
               style={{ background: 'rgba(26,26,26,0.8)', border: '1px solid #333' }}
             >
               <div className="text-[9px] text-white/50 uppercase tracking-wider">Balance</div>
-              <div className="text-sm font-bold text-white">${balance.toFixed(2)}</div>
+              <div className="text-sm font-bold text-white">{formatStars(balance)} ★</div>
             </div>
             <div 
               className="flex-1 text-center py-2 px-3 rounded"
               style={{ background: 'rgba(212,175,55,0.15)', border: '1px solid #B8860B' }}
             >
               <div className="text-[9px] text-amber-400/70 uppercase tracking-wider">Bet</div>
-              <div className="text-sm font-bold text-amber-400">${currentBet.toFixed(2)}</div>
+              <div className="text-sm font-bold text-amber-400">{formatStars(currentBet)} ★</div>
             </div>
             {winAmount > 0 ? (
               <div 
@@ -1001,7 +1002,7 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
                   animate={{ scale: [1, 1.1, 1] }}
                   transition={{ duration: 0.5, repeat: 3 }}
                 >
-                  ${winAmount.toFixed(2)}
+                  {formatStars(winAmount)} ★
                 </motion.div>
                 {winningSymbolName && (
                   <div className="text-green-400/70 text-[8px] mt-0.5 truncate">
@@ -1139,7 +1140,7 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
                 className="text-4xl font-bold text-white"
                 style={{ textShadow: '0 0 30px rgba(212,175,55,0.8)' }}
               >
-                ${winAmount.toFixed(2)}
+                {formatStars(winAmount)} ★
               </motion.div>
               <div className="mt-6 text-white/50 text-xs uppercase tracking-wider">Click to continue</div>
             </motion.div>
@@ -1189,7 +1190,7 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
               
               {bonusState.totalWin > 0 && (
                 <p className="text-white/70 mb-6">
-                  Current Win: ${bonusState.totalWin.toFixed(2)}
+                  Current Win: {formatStars(bonusState.totalWin)} ★
                 </p>
               )}
               
@@ -1371,7 +1372,7 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
             </div>
           </div>
           <div className="text-amber-400/80 text-xs">
-            Total Win: ${bonusState.totalWin.toFixed(2)}
+            Total Win: {formatStars(bonusState.totalWin)} ★
           </div>
         </div>
       )}
@@ -1505,7 +1506,7 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
                   >
                     <Minus className="w-5 h-5 text-white" />
                   </button>
-                  <div className="text-3xl font-bold text-amber-400 min-w-[100px]">${currentBet.toFixed(2)}</div>
+                  <div className="text-3xl font-bold text-amber-400 min-w-[100px]">{formatStars(currentBet)} ★</div>
                   <button
                     onClick={() => betIndex < BET_AMOUNTS.length - 1 && setBetIndex(betIndex + 1)}
                     disabled={betIndex === BET_AMOUNTS.length - 1}
@@ -1536,7 +1537,7 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
                       <div className="text-white/60 text-xs">10-12 Free Spins</div>
                     </div>
                     <div className="text-right">
-                      <div className="text-white font-bold text-lg">${(currentBet * 100).toFixed(2)}</div>
+                      <div className="text-white font-bold text-lg">{formatStars((currentBet * 100))} ★</div>
                       <div className="text-amber-400/70 text-xs">100x BET</div>
                     </div>
                   </div>
@@ -1561,7 +1562,7 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
                       <div className="text-white/80 text-xs">14 Free Spins + All Frames!</div>
                     </div>
                     <div className="text-right">
-                      <div className="text-white font-bold text-xl">${(currentBet * 300).toFixed(2)}</div>
+                      <div className="text-white font-bold text-xl">{formatStars((currentBet * 300))} ★</div>
                       <div className="text-amber-400 text-xs font-bold">300x BET</div>
                     </div>
                   </div>
@@ -1569,7 +1570,7 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
               </div>
 
               <div className="mt-4 text-center text-white/50 text-xs">
-                Your Balance: ${balance.toFixed(2)}
+                Your Balance: {formatStars(balance)} ★
               </div>
             </motion.div>
           </motion.div>

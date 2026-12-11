@@ -1,3 +1,4 @@
+import { formatStars } from "@/lib/stars";
 import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -6,16 +7,10 @@ import { useTelegram } from "./TelegramProvider";
 import { useLanguage } from "./LanguageProvider";
 import { useCurrency } from "./CurrencyProvider";
 
-// USD bet ladder (with decimals) - Stars cannot be used for betting, only conversion
-const BET_LADDER = [
-  0.10, 0.20, 0.30, 0.40, 0.50, 0.60, 0.70, 0.80, 0.90, 1.00,
-  2.00, 3.00, 4.00, 5.00, 10.00, 15.00, 20.00, 25.00, 30.00, 40.00, 50.00
-];
+// Bet ladder in Stars (the main currency)
+const BET_LADDER = [5, 10, 15, 20, 25, 30, 40, 50, 75, 100, 150, 200, 250, 300, 400, 500, 750, 1000, 1500, 2000, 2500, 3500, 5000];
 
-const formatBetAmount = (value: number): string => {
-  const rounded = Math.round(value * 100) / 100;
-  return rounded.toFixed(2);
-};
+const formatBetAmount = (value: number): string => formatStars(value);
 
 const findNearestLadderIndex = (value: number): number => {
   for (let i = 0; i < BET_LADDER.length; i++) {
@@ -122,16 +117,16 @@ export function BettingPanel({
     onBet(amount);
   };
 
-  const quickAmounts = [0.10, 0.50, 1.00, 5.00, 10.00, 20.00, 50.00, 100.00];
+  const quickAmounts = [5, 25, 50, 100, 250, 500, 1000, 2500];
 
   if (compact) {
     return (
-      <div className="bg-black/60 backdrop-blur-sm border border-emerald-500/30 rounded-xl p-2" data-testid="betting-panel">
+      <div className="bg-card/80 backdrop-blur-sm border border-primary/30 rounded-xl p-2" data-testid="betting-panel">
         <div className="flex items-center gap-2">
           <Button
             size="icon"
             variant="secondary"
-            className="bg-black/40 border-emerald-500/30 h-9 w-9"
+            className="bg-background/60 border-primary/30 h-9 w-9"
             onClick={decrementBet}
             disabled={isPlaying || amount <= minBet}
             data-testid="button-decrease-bet"
@@ -140,17 +135,17 @@ export function BettingPanel({
           </Button>
           
           <div className="flex-1 relative">
-            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-white/60 text-sm">$</span>
+            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-amber-300 text-sm">★</span>
             <Input
               type="text"
               value={formatBetAmount(amount)}
               onChange={(e) => {
-                const val = parseFloat(e.target.value) || minBet;
+                const val = parseFloat(e.target.value.replace(/\s/g, "").replace(",", ".")) || minBet;
                 const nearestIndex = findNearestLadderIndex(val);
                 const newAmount = Math.max(minBet, Math.min(maxBet, Math.min(effectiveBalance, BET_LADDER[nearestIndex])));
                 setAmount(newAmount);
               }}
-              className="pl-7 text-center font-semibold bg-black/40 border-emerald-500/30 h-9"
+              className="pl-7 text-center font-semibold bg-background/60 border-primary/30 h-9"
               disabled={isPlaying}
               data-testid="input-bet-amount"
             />
@@ -159,7 +154,7 @@ export function BettingPanel({
           <Button
             size="icon"
             variant="secondary"
-            className="bg-black/40 border-emerald-500/30 h-9 w-9"
+            className="bg-background/60 border-primary/30 h-9 w-9"
             onClick={incrementBet}
             disabled={isPlaying || amount >= Math.min(maxBet, effectiveBalance)}
             data-testid="button-increase-bet"
@@ -168,7 +163,7 @@ export function BettingPanel({
           </Button>
           
           <Button
-            className="h-9 px-4 font-semibold gap-2 bg-emerald-500 hover:bg-emerald-600 text-white"
+            className="h-9 px-4 font-semibold gap-2 gold-btn"
             onClick={handleBet}
             disabled={disabled || isPlaying || amount > effectiveBalance || amount < minBet}
             data-testid="button-place-bet"
@@ -182,12 +177,12 @@ export function BettingPanel({
   }
 
   return (
-    <div className="bg-black/60 backdrop-blur-sm border border-emerald-500/30 rounded-xl p-3 space-y-3" data-testid="betting-panel">
+    <div className="bg-card/80 backdrop-blur-sm border border-primary/30 rounded-xl p-3 space-y-3" data-testid="betting-panel">
       <div className="space-y-2">
         <div className="flex items-center justify-between">
           <span className="text-sm text-white/60">{t("bet")}</span>
           <span className="text-xs text-white/40">
-            Min: ${formatBetAmount(minBet)} | Max: ${formatBetAmount(Math.min(maxBet, effectiveBalance))}
+            Min: {formatBetAmount(minBet)} ★ | Max: {formatBetAmount(Math.min(maxBet, effectiveBalance))} ★
           </span>
         </div>
         
@@ -195,7 +190,7 @@ export function BettingPanel({
           <Button
             size="icon"
             variant="secondary"
-            className="bg-black/40 border-emerald-500/30"
+            className="bg-background/60 border-primary/30"
             onClick={decrementBet}
             disabled={isPlaying || amount <= minBet}
             data-testid="button-decrease-bet"
@@ -204,17 +199,17 @@ export function BettingPanel({
           </Button>
           
           <div className="flex-1 relative">
-            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-white/60">$</span>
+            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-amber-300">★</span>
             <Input
               type="text"
               value={formatBetAmount(amount)}
               onChange={(e) => {
-                const val = parseFloat(e.target.value) || minBet;
+                const val = parseFloat(e.target.value.replace(/\s/g, "").replace(",", ".")) || minBet;
                 const nearestIndex = findNearestLadderIndex(val);
                 const newAmount = Math.max(minBet, Math.min(maxBet, Math.min(effectiveBalance, BET_LADDER[nearestIndex])));
                 setAmount(newAmount);
               }}
-              className="pl-7 text-center text-lg font-semibold bg-black/40 border-emerald-500/30"
+              className="pl-7 text-center text-lg font-semibold bg-background/60 border-primary/30"
               disabled={isPlaying}
               data-testid="input-bet-amount"
             />
@@ -223,7 +218,7 @@ export function BettingPanel({
           <Button
             size="icon"
             variant="secondary"
-            className="bg-black/40 border-emerald-500/30"
+            className="bg-background/60 border-primary/30"
             onClick={incrementBet}
             disabled={isPlaying || amount >= Math.min(maxBet, effectiveBalance)}
             data-testid="button-increase-bet"
@@ -239,7 +234,7 @@ export function BettingPanel({
             key={qa}
             size="sm"
             variant="secondary"
-            className="text-xs bg-black/40 border-emerald-500/30 px-1"
+            className="text-xs bg-background/60 border-primary/30 px-1"
             onClick={() => {
               hapticFeedback("light");
               const newAmount = Math.min(qa, Math.min(maxBet, effectiveBalance));
@@ -248,7 +243,7 @@ export function BettingPanel({
             disabled={isPlaying || qa > effectiveBalance || qa < minBet || qa > maxBet}
             data-testid={`button-quick-${qa}`}
           >
-            ${formatBetAmount(qa)}
+            {formatBetAmount(qa)}
           </Button>
         ))}
       </div>
@@ -257,7 +252,7 @@ export function BettingPanel({
         <Button
           size="sm"
           variant="outline"
-          className="flex-1 bg-black/40 border-emerald-500/30"
+          className="flex-1 bg-background/60 border-primary/30"
           onClick={() => multiplyAmount(0.5)}
           disabled={isPlaying}
           data-testid="button-half-bet"
@@ -267,7 +262,7 @@ export function BettingPanel({
         <Button
           size="sm"
           variant="outline"
-          className="flex-1 bg-black/40 border-emerald-500/30"
+          className="flex-1 bg-background/60 border-primary/30"
           onClick={() => multiplyAmount(2)}
           disabled={isPlaying || amount * 2 > Math.min(maxBet, effectiveBalance)}
           data-testid="button-double-bet"
@@ -277,7 +272,7 @@ export function BettingPanel({
         <Button
           size="sm"
           variant="outline"
-          className="flex-1 bg-black/40 border-emerald-500/30"
+          className="flex-1 bg-background/60 border-primary/30"
           onClick={setMaxBet}
           disabled={isPlaying}
           data-testid="button-max-bet"
@@ -287,7 +282,7 @@ export function BettingPanel({
       </div>
 
       <Button
-        className="w-full h-10 text-base font-semibold gap-2 bg-emerald-500 hover:bg-emerald-600 text-white"
+        className="w-full h-10 text-base font-semibold gap-2 gold-btn"
         onClick={handleBet}
         disabled={disabled || isPlaying || amount > effectiveBalance || amount < minBet}
         data-testid="button-place-bet"

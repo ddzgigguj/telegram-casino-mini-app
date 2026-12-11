@@ -1,3 +1,4 @@
+import { formatStars } from "@/lib/stars";
 import { USER_QUERY_KEY } from "@/lib/auth";
 import { useState, useRef, useEffect, useCallback } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -62,7 +63,7 @@ const PAYLINES = [
   [[0,0],[1,1],[1,2],[1,3],[0,4]],
 ];
 
-const BET_AMOUNTS = [0.10, 0.20, 0.50, 1.00, 2.00, 5.00, 10.00, 20.00, 50.00];
+const BET_AMOUNTS = [5, 10, 25, 50, 100, 250, 500, 1000, 2500]; // Stars
 
 interface MiniSlot {
   symbols: [number, number, number];
@@ -221,7 +222,7 @@ export function EgyptTreasuresGame({ balance, onBalanceChange, onBack }: EgyptTr
       const response = await apiRequest("POST", "/api/games/egypt/spin", {
         bet,
         isFreeSpins: isFreeSpin,
-        currency: "usd",
+        currency: "stars",
       });
       const result = await response.json();
       const finalGrid = result.grid;
@@ -318,7 +319,7 @@ export function EgyptTreasuresGame({ balance, onBalanceChange, onBack }: EgyptTr
             className="bg-gradient-to-r from-amber-600 to-yellow-500 px-4 py-2 rounded-full text-white font-bold flex items-center gap-2"
           >
             <Sparkles className="w-4 h-4" />
-            FREE SPINS: {freeSpins} | Won: ${freeSpinWins.toFixed(2)}
+            FREE SPINS: {freeSpins} | Won: {formatStars(freeSpinWins)} ★
           </motion.div>
         )}
 
@@ -385,7 +386,7 @@ export function EgyptTreasuresGame({ balance, onBalanceChange, onBack }: EgyptTr
               className="text-center"
             >
               <div className="text-2xl font-bold text-yellow-400 drop-shadow-lg">
-                WIN ${lastWin.toFixed(2)}
+                WIN {formatStars(lastWin)} ★
               </div>
               {miniSlot.multiplier > 1 && (
                 <div className="text-sm text-amber-300">x{miniSlot.multiplier} Multiplier!</div>
@@ -398,7 +399,7 @@ export function EgyptTreasuresGame({ balance, onBalanceChange, onBack }: EgyptTr
           <div className="flex items-center justify-between bg-amber-900/50 rounded-lg p-3 border border-amber-700/50">
             <div className="flex items-center gap-2">
               <span className="text-amber-400 text-sm">BET:</span>
-              <span className="text-white font-bold">${bet.toFixed(2)}</span>
+              <span className="text-white font-bold">{formatStars(bet)} ★</span>
             </div>
             
             <div className="flex items-center gap-2">

@@ -73,7 +73,7 @@ export function WelcomePopup({ onClose }: WelcomePopupProps) {
       
       toast({
         title,
-        description: data.message || `+$${data.bonus}`,
+        description: data.message || `+${data.bonus} ★`,
       });
       onClose();
     },

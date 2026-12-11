@@ -53,9 +53,9 @@ export const users = pgTable("users", {
   firstName: text("first_name"),
   lastName: text("last_name"),
   photoUrl: text("photo_url"),
-  balance: money("balance").notNull().default(1),
+  balance: money("balance").notNull().default(0), // legacy USD balance (Stars are the main currency)
   starsBalance: money("stars_balance").notNull().default(0),
-  preferredCurrency: text("preferred_currency").notNull().default("usd"),
+  preferredCurrency: text("preferred_currency").notNull().default("stars"),
   walletAddress: text("wallet_address"),
   isAdmin: boolean("is_admin").default(false),
   isVip: boolean("is_vip").default(false),
@@ -177,6 +177,8 @@ export const settings = pgTable("settings", {
   lossRecoveryPercent: integer("loss_recovery_percent").default(30), // If user is at loss, max win is this % of losses
   // Social links
   telegramChannelLink: text("telegram_channel_link"), // Admin-configurable Telegram channel link
+  giftsBusinessConnectionId: text("gifts_business_connection_id"), // business account that holds NFT gifts
+  giftsAccountUsername: text("gifts_account_username"), // shown to players: "send gifts to @..."
   updatedAt: timestamp("updated_at").defaultNow(),
   updatedBy: text("updated_by"),
 });
@@ -938,17 +940,22 @@ export interface PokerPlayerState {
   handStrength?: string; // e.g. "Pair", "Two Pair", "Flush"
 }
 
+// ============ CURRENCY ============
+// Stars are the main currency. USD is used only for crypto deposits/withdrawals (fixed rate).
+export const STARS_PER_USD = 50;
+export const MAIN_CURRENCY = "stars" as const;
+
 // ============ DAILY WHEEL (single source of truth for server and client) ============
-// Segment index 0 = top segment (under the pointer). weight = relative probability.
+// Segment index 0 = top segment (under the pointer). weight = relative probability. Prizes in Stars.
 export const DAILY_WHEEL_SEGMENTS = [
-  { prize: 12, label: "$12.00", color: "#8b5cf6", weight: 3 },
-  { prize: 0.6, label: "$0.60", color: "#3b82f6", weight: 7.5 },
-  { prize: 0.12, label: "$0.12", color: "#ec4899", weight: 25 },
-  { prize: 0, label: "$0", color: "#374151", weight: 15 },
-  { prize: 3, label: "$3.00", color: "#3b82f6", weight: 7 },
-  { prize: 0.3, label: "$0.30", color: "#ec4899", weight: 20 },
-  { prize: 0.6, label: "$0.60", color: "#8b5cf6", weight: 7.5 },
-  { prize: 0, label: "$0", color: "#374151", weight: 15 },
+  { prize: 600, label: "600", color: "#f5b82e", weight: 3 },
+  { prize: 30, label: "30", color: "#4f5bd5", weight: 7.5 },
+  { prize: 6, label: "6", color: "#2a3a6b", weight: 25 },
+  { prize: 0, label: "0", color: "#1b2340", weight: 15 },
+  { prize: 150, label: "150", color: "#4f5bd5", weight: 7 },
+  { prize: 15, label: "15", color: "#2a3a6b", weight: 20 },
+  { prize: 30, label: "30", color: "#f5b82e", weight: 7.5 },
+  { prize: 0, label: "0", color: "#1b2340", weight: 15 },
 ] as const;
 
 // Spin&Go is not finished (no table is created and prizes are never paid),
@@ -958,3 +965,87 @@ export const SPIN_GO_ENABLED = false;
 // Shared request schema for a simple bet
 export const currencySchema = z.enum(["usd", "stars"]);
 export type Currency = z.infer<typeof currencySchema>;
+
+// ============ TELEGRAM NFT GIFTS ============
+
+/** A collection of Telegram collectible gifts (e.g. "Plush Pepe"). The admin sets its price in Stars. */
+export const giftCollections = pgTable("gift_collections", {
+  id: varchar("id").primaryKey(), // normalized base name, e.g. "plushpepe"
+  name: text("name").notNull(),
+  priceStars: money("price_stars").notNull().default(0),
+  imageUrl: text("image_url"),
+  isActive: boolean("is_active").notNull().default(false), // usable in upgrades/cases only when priced and active
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+export type GiftCollection = typeof giftCollections.$inferSelect;
+
+/**
+ * One gift item. userId = null means the item belongs to the house (stock that can be paid out).
+ * ownedGiftId is the id of the real NFT on the business account; null = a won item that is not yet
+ * backed by a specific NFT (it is matched to house stock of the same collection on withdrawal).
+ */
+export const userGifts = pgTable("user_gifts", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  odejs: text("user_id").references(() => users.id, { onDelete: "set null" }),
+  collectionId: text("collection_id").notNull().references(() => giftCollections.id),
+  giftName: text("gift_name"), // unique NFT name, e.g. "PlushPepe-1234"
+  number: integer("number"),
+  model: text("model"),
+  backdrop: text("backdrop"),
+  symbol: text("symbol"),
+  ownedGiftId: text("owned_gift_id"),
+  transferStarCount: integer("transfer_star_count"), // Stars Telegram charges to send this NFT out
+  senderTelegramId: text("sender_telegram_id"), // who deposited it (for unclaimed deposits)
+  source: text("source").notNull(), // deposit | upgrade | case | admin
+  status: text("status").notNull().default("available"), // available | withdrawing | withdrawn | used | sold | unclaimed
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+}, (t) => [
+  uniqueIndex("uq_user_gifts_owned_gift").on(t.ownedGiftId),
+  index("idx_user_gifts_user_status").on(t.odejs, t.status),
+  index("idx_user_gifts_collection_status").on(t.collectionId, t.status),
+]);
+export type UserGift = typeof userGifts.$inferSelect;
+
+// ============ CASES ============
+
+export const cases = pgTable("cases", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  priceStars: money("price_stars").notNull(),
+  imageUrl: text("image_url"),
+  isActive: boolean("is_active").notNull().default(true),
+  sortOrder: integer("sort_order").notNull().default(0),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+export type Case = typeof cases.$inferSelect;
+
+/** A possible drop: either Stars or a gift of a collection. weight = relative probability. */
+export const caseItems = pgTable("case_items", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  caseId: text("case_id").notNull().references(() => cases.id, { onDelete: "cascade" }),
+  kind: text("kind").notNull(), // stars | gift
+  starsAmount: money("stars_amount"),
+  collectionId: text("collection_id").references(() => giftCollections.id),
+  weight: doublePrecision("weight").notNull(),
+}, (t) => [
+  index("idx_case_items_case").on(t.caseId),
+]);
+export type CaseItem = typeof caseItems.$inferSelect;
+
+/** House edge of the upgrader and the cap of the win chance (shown to players). */
+export const UPGRADE_HOUSE_EDGE = 0.04;
+export const UPGRADE_MAX_CHANCE = 0.9;
+export const UPGRADE_MIN_CHANCE = 0.005;
+
+/** Chance to win an upgrade: stake value / target value, minus the house edge. Same formula on client and server. */
+export function upgradeChance(stakeValue: number, targetValue: number): number {
+  if (!(stakeValue > 0) || !(targetValue > 0)) return 0;
+  const raw = (stakeValue / targetValue) * (1 - UPGRADE_HOUSE_EDGE);
+  return Math.min(UPGRADE_MAX_CHANCE, raw);
+}
+
+/** Public image of an NFT gift on Fragment, by its unique name (e.g. "PlushPepe-1234"). */
+export function giftImageUrl(giftName: string): string {
+  return `https://nft.fragment.com/gift/${giftName.toLowerCase()}.webp`;
+}

@@ -1,0 +1,214 @@
+import { useRef, useState } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { motion, AnimatePresence, useAnimationControls } from "framer-motion";
+import { ArrowLeft, Package, X } from "lucide-react";
+import { apiRequest } from "@/lib/queryClient";
+import { useTelegram } from "@/components/TelegramProvider";
+import { useToast } from "@/hooks/use-toast";
+import { formatStars } from "@/lib/stars";
+import { refreshWallet, apiErrorText, type CaseSummary, type CaseDetails, type CaseDrop, type InventoryItem } from "@/lib/gifts";
+import { GiftImage, Stars, StarIcon } from "@/components/shell/StarIcon";
+
+const CELL = 96; // px, reel cell width incl. gap
+const WIN_INDEX = 42;
+const REEL_LENGTH = 50;
+
+interface OpenResult {
+  drop: Omit<CaseDrop, "chance">;
+  item: InventoryItem | null;
+  newBalance: number;
+}
+
+export function CasesPage({ onOpenWallet }: { onOpenWallet: () => void }) {
+  const [openId, setOpenId] = useState<string | null>(null);
+  const { data: cases = [], isLoading } = useQuery<CaseSummary[]>({ queryKey: ["/api/cases"], staleTime: 30_000 });
+
+  if (openId) return <CaseView caseId={openId} onBack={() => setOpenId(null)} onOpenWallet={onOpenWallet} />;
+
+  return (
+    <div className="px-3 pt-3 pb-28" data-testid="page-cases">
+      <h1 className="text-xl font-black mb-3">Кейсы</h1>
+      {isLoading ? (
+        <div className="grid grid-cols-2 gap-2.5">{[0, 1, 2, 3].map((i) => <div key={i} className="panel h-44 animate-pulse" />)}</div>
+      ) : cases.length === 0 ? (
+        <div className="panel p-8 text-center text-muted-foreground text-sm">
+          <Package className="w-10 h-10 mx-auto mb-2 opacity-50" />
+          Кейсы скоро появятся
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 gap-2.5">
+          {cases.map((c) => (
+            <motion.button
+              key={c.id}
+              whileTap={{ scale: 0.97 }}
+              onClick={() => setOpenId(c.id)}
+              className="panel relative overflow-hidden p-3 flex flex-col items-center text-center"
+              data-testid={`case-${c.id}`}
+            >
+              <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_35%,hsl(250_70%_45%/0.35),transparent_65%)]" />
+              <div className="relative h-24 w-full flex items-center justify-center">
+                {c.imageUrl ? (
+                  <img src={c.imageUrl} alt={c.name} className="h-24 object-contain" />
+                ) : (
+                  <div className="flex -space-x-5">
+                    {c.topDrops.slice(0, 3).map((d) => <GiftImage key={d.id} src={d.imageUrl} alt={d.name} className="w-14 h-14" />)}
+                  </div>
+                )}
+              </div>
+              <div className="relative font-bold mt-2 truncate w-full">{c.name}</div>
+              <div className="relative mt-1.5 px-3 py-1 rounded-lg gold-btn text-sm font-bold flex items-center gap-1">
+                {formatStars(c.price)} <StarIcon className="w-3.5 h-3.5 [&_path]:fill-[#1a1f3a]" />
+              </div>
+            </motion.button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CaseView({ caseId, onBack, onOpenWallet }: { caseId: string; onBack: () => void; onOpenWallet: () => void }) {
+  const { user, hapticFeedback } = useTelegram();
+  const { toast } = useToast();
+  const { data: details } = useQuery<CaseDetails>({ queryKey: ["/api/cases", caseId] });
+  const [reel, setReel] = useState<Omit<CaseDrop, "chance">[]>([]);
+  const [spinning, setSpinning] = useState(false);
+  const [result, setResult] = useState<OpenResult | null>(null);
+  const controls = useAnimationControls();
+  const reelBox = useRef<HTMLDivElement>(null);
+  const balance = user?.starsBalance ?? 0;
+
+  const open = useMutation({
+    mutationFn: async () => (await (await apiRequest("POST", `/api/cases/${caseId}/open`)).json()) as OpenResult,
+    onSuccess: async (data) => {
+      // Decorative reel: random drops by their real chances, the server's drop placed under the marker
+      const drops = details!.drops;
+      const items: Omit<CaseDrop, "chance">[] = Array.from({ length: REEL_LENGTH }, () => pickVisual(drops));
+      items[WIN_INDEX] = data.drop;
+      setReel(items);
+      await controls.set({ x: 0 });
+      const width = reelBox.current?.clientWidth ?? 320;
+      const jitter = (Math.random() - 0.5) * (CELL * 0.6);
+      await controls.start({
+        x: -(WIN_INDEX * CELL - width / 2 + CELL / 2) + jitter,
+        transition: { duration: 5, ease: [0.1, 0.75, 0.15, 1] },
+      });
+      hapticFeedback("heavy");
+      setSpinning(false);
+      setResult(data);
+      refreshWallet();
+    },
+    onError: (error) => {
+      setSpinning(false);
+      toast({ title: "Не получилось", description: apiErrorText(error), variant: "destructive" });
+    },
+  });
+
+  const sell = useMutation({
+    mutationFn: async (itemId: string) => (await apiRequest("POST", `/api/gifts/${itemId}/sell`)).json(),
+    onSuccess: (data: { price: number }) => {
+      toast({ title: "Продано", description: `+${formatStars(data.price)} ★` });
+      setResult(null);
+      refreshWallet();
+    },
+    onError: (error) => toast({ title: "Ошибка", description: apiErrorText(error), variant: "destructive" }),
+  });
+
+  const start = () => {
+    if (!details || spinning) return;
+    if (balance < details.price) {
+      onOpenWallet();
+      return;
+    }
+    hapticFeedback("medium");
+    setSpinning(true);
+    open.mutate();
+  };
+
+  const preview = details ? (reel.length ? reel : Array.from({ length: 12 }, (_, i) => details.drops[i % details.drops.length])) : [];
+
+  return (
+    <div className="px-3 pt-3 pb-28 space-y-3" data-testid="page-case">
+      <div className="flex items-center gap-2">
+        <button onClick={onBack} disabled={spinning} className="w-9 h-9 rounded-lg panel-soft flex items-center justify-center"><ArrowLeft className="w-4 h-4" /></button>
+        <h1 className="text-lg font-black truncate">{details?.name ?? "Кейс"}</h1>
+      </div>
+
+      <div className="panel relative overflow-hidden py-4">
+        <div className="absolute left-1/2 top-2 bottom-2 w-0.5 -translate-x-1/2 bg-primary z-10 shadow-[0_0_12px_hsl(43_96%_56%)]" />
+        <div ref={reelBox} className="overflow-hidden">
+          <motion.div className="flex gap-2 px-0" animate={controls} style={{ width: preview.length * CELL }}>
+            {preview.map((d, i) => d && (
+              <div key={i} className="flex-shrink-0 rounded-xl bg-card/70 border border-border flex flex-col items-center justify-center py-2" style={{ width: CELL - 8, height: 110 }}>
+                {d.kind === "stars" ? <StarIcon className="w-12 h-12" /> : <GiftImage src={d.imageUrl} alt={d.name} className="w-14 h-14" />}
+                <span className="text-[10px] truncate w-full text-center px-1 mt-1">{d.kind === "stars" ? "Звёзды" : d.name}</span>
+                <Stars value={d.value} className="text-[11px]" iconClass="w-3 h-3" />
+              </div>
+            ))}
+          </motion.div>
+        </div>
+      </div>
+
+      <button onClick={start} disabled={!details || spinning} className="w-full h-12 rounded-xl gold-btn font-black flex items-center justify-center gap-2" data-testid="button-open-case">
+        {spinning ? "Открываем..." : balance < (details?.price ?? 0) ? "Пополнить баланс" : <>Открыть за {formatStars(details?.price ?? 0)} <StarIcon className="w-4 h-4 [&_path]:fill-[#1a1f3a]" /></>}
+      </button>
+
+      {details && (
+        <div className="panel p-3">
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-sm font-semibold">Содержимое кейса</span>
+            <span className="text-[11px] text-muted-foreground">Возврат игроку: {details.rtp}%</span>
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            {details.drops.map((d) => (
+              <div key={d.id} className="rounded-xl bg-card/60 border border-border p-2 flex flex-col items-center">
+                {d.kind === "stars" ? <StarIcon className="w-12 h-12" /> : <GiftImage src={d.imageUrl} alt={d.name} className="w-12 h-12" />}
+                <span className="text-[11px] truncate w-full text-center mt-1">{d.kind === "stars" ? "Звёзды" : d.name}</span>
+                <Stars value={d.value} className="text-xs" iconClass="w-3 h-3" />
+                <span className="text-[10px] text-muted-foreground">{formatChance(d.chance)}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <AnimatePresence>
+        {result && (
+          <motion.div className="fixed inset-0 z-[60] bg-black/70 backdrop-blur-sm flex items-center justify-center p-6" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+            <motion.div className="panel w-full max-w-sm p-5 text-center relative" initial={{ scale: 0.85 }} animate={{ scale: 1 }}>
+              <button className="absolute top-3 right-3 text-muted-foreground" onClick={() => setResult(null)}><X className="w-5 h-5" /></button>
+              <div className="text-sm text-muted-foreground">Ваш выигрыш</div>
+              {result.drop.kind === "stars" ? <StarIcon className="w-28 h-28 mx-auto my-2" /> : <GiftImage src={result.drop.imageUrl} alt={result.drop.name} className="w-32 h-32 mx-auto my-2" />}
+              <div className="font-bold">{result.drop.kind === "stars" ? "Звёзды на баланс" : result.drop.name}</div>
+              <Stars value={result.drop.value} className="text-lg" />
+              {result.item ? (
+                <div className="grid grid-cols-2 gap-2 mt-4">
+                  <button className="h-11 rounded-xl panel-soft font-semibold" onClick={() => setResult(null)}>В предметы</button>
+                  <button className="h-11 rounded-xl gold-btn font-bold" disabled={sell.isPending} onClick={() => sell.mutate(result.item!.id)}>
+                    Продать {formatStars(result.drop.value)} ★
+                  </button>
+                </div>
+              ) : (
+                <button className="w-full h-11 rounded-xl gold-btn font-bold mt-4" onClick={() => setResult(null)}>Отлично</button>
+              )}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+function pickVisual(drops: CaseDrop[]): CaseDrop {
+  let roll = Math.random();
+  for (const d of drops) {
+    roll -= d.chance;
+    if (roll < 0) return d;
+  }
+  return drops[drops.length - 1];
+}
+
+function formatChance(chance: number): string {
+  const pct = chance * 100;
+  return pct >= 1 ? `${pct.toFixed(1)}%` : `${pct.toFixed(2)}%`;
+}

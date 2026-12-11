@@ -5,7 +5,7 @@ import { GameHeader } from "@/components/GameHeader";
 import { BettingPanel } from "@/components/BettingPanel";
 import { Button } from "@/components/ui/button";
 import { useTelegram } from "@/components/TelegramProvider";
-import { gamesConfig } from "@shared/schema";
+import { starsGameConfig } from "@/lib/stars";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { Hand, Scissors, FileText, Share2 } from "lucide-react";
@@ -37,7 +37,7 @@ const choices: { id: Choice; icon: typeof Hand; beats: Choice }[] = [
 ];
 
 export function ScissorsGame({ balance, onBalanceChange, onBack }: ScissorsGameProps) {
-  const gameConfig = gamesConfig.find((g) => g.id === "scissors")!;
+  const gameConfig = starsGameConfig("scissors");
   const { hapticFeedback, user, shareGameResult } = useTelegram();
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -93,7 +93,7 @@ export function ScissorsGame({ balance, onBalanceChange, onBack }: ScissorsGameP
         hapticFeedback("heavy");
         toast({
           title: t("youWon"),
-          description: `${formatCurrencyAmount(data.payout, "usd", true)} (${data.multiplier}x)`,
+          description: `${formatCurrencyAmount(data.payout, "stars", true)} (${data.multiplier}x)`,
         });
       } else if (data.result === "draw") {
         hapticFeedback("medium");

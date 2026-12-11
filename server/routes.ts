@@ -12,6 +12,7 @@ import {
   authenticate, checkAdmin, requireSelf, createSessionToken, verifyTelegramInitData, getBotToken, isDevLoginAllowed,
 } from "./auth";
 import { registerGameRoutes } from "./games";
+import { registerGiftRoutes, claimUnclaimedGifts } from "./gifts";
 import { sendError } from "./gameSettlement";
 import { secureRandom } from "./rng";
 import { getPokerManager } from "./poker/gameManager";
@@ -97,6 +98,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
       }
 
+      // NFT gifts this player sent before opening the app for the first time
+      await claimUnclaimedGifts(user).catch((e) => console.error("Claim gifts error:", e));
+
       res.json({ token: createSessionToken(user.id), user });
     } catch (error) {
       sendError(res, error, "Telegram auth error");
@@ -161,7 +165,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const { referralCode } = z.object({ referralCode: z.string().min(1).max(64) }).parse(req.body);
       const user = await storage.applyReferral(req.params.id, referralCode.trim());
       const bonus = DatabaseStorage.REFERRAL_BONUS;
-      res.json({ success: true, bonus, message: `You received $${bonus} bonus!`, user });
+      res.json({ success: true, bonus, message: `You received ${bonus} Stars bonus!`, user });
     } catch (error) {
       sendError(res, error, "Apply referral error");
     }
@@ -186,7 +190,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const result = await storage.withdrawReferralBalance(req.params.id);
       if (!result.success) {
-        return res.status(400).json({ error: result.error, errorRu: "Минимум $50 для вывода реферального баланса" });
+        return res.status(400).json({ error: result.error, errorRu: "Минимум 500 ★ для перевода реферального баланса" });
       }
       res.json({
         success: true,
@@ -276,6 +280,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // ============ GAMES ============
 
   registerGameRoutes(app);
+  registerGiftRoutes(app);
 
   // ============ WALLET ============
 
@@ -318,8 +323,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.post("/api/wallet/withdraw", async (req, res) => {
     try {
+      // The player withdraws Stars; the payout is made in crypto at STARS_PER_USD
+      const MIN_WITHDRAW_STARS = 10 * STARS_PER_USD;
       const data = z.object({
-        amount: z.number().min(10, "Минимальная сумма вывода: 10 USDT").max(100_000),
+        amount: z.number().int().min(MIN_WITHDRAW_STARS, `Минимальная сумма вывода: ${MIN_WITHDRAW_STARS} ★ (10 USDT)`).max(5_000_000),
         walletAddress: z.string().trim().min(10, "Укажите адрес кошелька").max(128),
         network: z.string().trim().min(2, "Выберите сеть для вывода").max(20).regex(/^[A-Za-z0-9 ()-]+$/),
       }).parse(req.body);
@@ -332,8 +339,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
       }
 
-      const { withdrawal, user } = await storage.requestWithdrawal(req.userId!, roundMoney(data.amount), `[${data.network}] ${data.walletAddress}`);
-      res.json({ success: true, withdrawal, newBalance: user.balance });
+      const { withdrawal, user } = await storage.requestWithdrawal(req.userId!, data.amount, `[${data.network}] ${data.walletAddress}`);
+      res.json({ success: true, withdrawal, payoutUsd: withdrawal.amount, newBalance: user.starsBalance });
     } catch (error) {
       sendError(res, error, "Withdrawal error");
     }
@@ -375,22 +382,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/stars/convert", async (req, res) => {
+  // Moves a leftover USD balance (from before Stars became the main currency) to Stars.
+  app.post("/api/wallet/convert-usd", async (req, res) => {
     try {
-      const MIN_STARS_CONVERT = STARS_PER_USD;
-      const { starsAmount } = z.object({
-        starsAmount: z.number().int().min(MIN_STARS_CONVERT, `Минимум для конвертации: ${MIN_STARS_CONVERT} Stars ($1 USD)`),
-      }).parse(req.body);
-      const user = await storage.convertStarsToUsd(req.userId!, starsAmount);
-      res.json({
-        success: true,
-        convertedStars: starsAmount,
-        receivedUsd: roundMoney(starsAmount / STARS_PER_USD),
-        newStarsBalance: user.starsBalance,
-        newUsdBalance: user.balance,
-      });
+      const user = await storage.convertUsdToStars(req.userId!);
+      res.json({ success: true, newStarsBalance: user.starsBalance, newUsdBalance: user.balance });
     } catch (error) {
-      sendError(res, error, "Stars conversion error");
+      sendError(res, error, "USD conversion error");
     }
   });
 
@@ -423,7 +421,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!result.success) {
         return res.status(400).json({ error: result.error, nextSpinAt: result.nextSpinAt?.toISOString() });
       }
-      res.json({ success: true, prize, segmentIndex, newBalance: result.user?.balance });
+      res.json({ success: true, prize, segmentIndex, newBalance: result.user?.starsBalance });
     } catch (error) {
       sendError(res, error, "Wheel spin error");
     }
@@ -438,8 +436,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json({
         success: true,
         bonus: promo.bonusAmount,
-        rewardType: promo.rewardType || "usd",
-        newBalance: user.balance,
+        rewardType: "stars",
+        newBalance: user.starsBalance,
         newStarsBalance: user.starsBalance,
       });
     } catch (error) {

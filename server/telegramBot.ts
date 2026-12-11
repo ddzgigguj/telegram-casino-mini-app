@@ -50,7 +50,17 @@ export function initTelegramBot() {
   botStartTime = Math.floor(Date.now() / 1000);
 
   try {
-    bot = new TelegramBot(token, { polling: { interval: 3000, autoStart: true, params: { timeout: 30 } } });
+    bot = new TelegramBot(token, {
+      polling: {
+        interval: 3000,
+        autoStart: true,
+        params: {
+          timeout: 30,
+          // business_connection is needed for NFT gift deposits (Telegram Business account)
+          allowed_updates: JSON.stringify(["message", "callback_query", "pre_checkout_query", "business_connection"]),
+        } as any,
+      },
+    });
 
     bot.on("polling_error", (error: any) => {
       if (error?.code === "ETELEGRAM" && String(error.message).includes("409 Conflict")) {
