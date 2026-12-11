@@ -98,7 +98,7 @@ export function InventoryPage({ onOpenWallet }: { onOpenWallet: () => void }) {
                     Продать
                   </button>
                   <button
-                    disabled={busy || !info?.enabled}
+                    disabled={busy || !(i.kind === "regular" ? info?.regularEnabled : info?.enabled)}
                     onClick={async () => { if (await showConfirm(`Вывести ${i.name} в ваш Telegram?`)) withdraw.mutate(i.id); }}
                     className="h-8 rounded-lg panel-soft text-xs font-semibold"
                   >

@@ -14,6 +14,7 @@ import {
 import { registerGameRoutes } from "./games";
 import { registerGiftRoutes, claimUnclaimedGifts } from "./gifts";
 import { startGiftMarketSync } from "./giftMarket";
+import { registerRegularGiftImages, startRegularGifts } from "./regularGifts";
 import { sendError } from "./gameSettlement";
 import { secureRandom } from "./rng";
 import { getPokerManager } from "./poker/gameManager";
@@ -282,7 +283,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   registerGameRoutes(app);
   registerGiftRoutes(app);
+  registerRegularGiftImages(app);
   startGiftMarketSync();
+  startRegularGifts();
 
   // ============ WALLET ============
 

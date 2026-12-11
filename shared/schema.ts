@@ -983,6 +983,8 @@ export const giftCollections = pgTable("gift_collections", {
   isActive: boolean("is_active").notNull().default(false), // usable in upgrades/cases only when priced and active
   priceAuto: boolean("price_auto").notNull().default(true), // price follows the market; false = set by hand
   marketFloorUsd: doublePrecision("market_floor_usd"), // last market floor price
+  kind: text("kind").notNull().default("nft"), // "nft" or "regular" (plain Telegram gift sent by the bot)
+  tgGiftId: text("tg_gift_id"), // Telegram gift id of a regular gift (Bot API sendGift)
   updatedAt: timestamp("updated_at").defaultNow(),
 });
 export type GiftCollection = typeof giftCollections.$inferSelect;

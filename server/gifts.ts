@@ -13,6 +13,7 @@ import { secureRandom } from "./rng";
 import { sendError, afterSettlement } from "./gameSettlement";
 import { getBot } from "./telegramBot";
 import { syncGiftMarket, repriceFromStoredFloors } from "./giftMarket";
+import { sendRegularGift, regularGiftsAvailable } from "./regularGifts";
 
 // ============================================================================
 // Telegram Business account: receives NFT gifts from players and sends won ones out.
@@ -203,6 +204,7 @@ function itemView(item: UserGift, collection?: GiftCollection) {
     value: collection && collection.isActive ? collection.priceStars : 0,
     priced: !!collection && collection.isActive && collection.priceStars > 0,
     isNft: !!item.ownedGiftId, // backed by a specific NFT on the account
+    kind: collection?.kind ?? "nft",
     status: item.status,
     source: item.source,
     createdAt: item.createdAt,
@@ -210,7 +212,7 @@ function itemView(item: UserGift, collection?: GiftCollection) {
 }
 
 function collectionView(c: GiftCollection) {
-  return { id: c.id, name: c.name, value: c.priceStars, imageUrl: c.imageUrl };
+  return { id: c.id, name: c.name, value: c.priceStars, imageUrl: c.imageUrl, kind: c.kind };
 }
 
 /** A gift that leaves a player's inventory: a real NFT goes back to house stock, a won item is consumed. */
@@ -254,6 +256,30 @@ function weightedPick<T extends { weight: number }>(items: T[]): T {
   return items[items.length - 1];
 }
 
+async function withdrawRegular(req: any, res: any, uid: string, col: GiftCollection) {
+  if (!regularGiftsAvailable() || !col.tgGiftId) return res.status(503).json({ error: "Gift withdrawals are not available right now" });
+  const user = await storage.getUser(uid);
+  if (!user) return res.status(404).json({ error: "User not found" });
+  const item = await db.transaction(async (tx) => {
+    const [locked] = await lockPlayerItems(uid, [req.params.id], tx);
+    await tx.update(userGifts).set({ status: "withdrawing", updatedAt: new Date() }).where(eq(userGifts.id, locked.id));
+    return locked;
+  });
+  try {
+    await sendRegularGift(user.telegramId, col.tgGiftId);
+    await db.update(userGifts).set({ status: "withdrawn", updatedAt: new Date() }).where(eq(userGifts.id, item.id));
+    return res.json({ success: true });
+  } catch (error: any) {
+    await db.update(userGifts).set({ status: "available", updatedAt: new Date() }).where(eq(userGifts.id, item.id))
+      .catch((e) => console.error("[gifts] rollback failed:", e));
+    console.error("[gifts] sendGift failed:", error?.message || error);
+    return res.status(502).json({
+      error: "Telegram could not send the gift. Try again later.",
+      errorRu: "Telegram не отправил подарок. Попробуйте позже или продайте его за звёзды.",
+    });
+  }
+}
+
 // ============================================================================
 // Routes
 // ============================================================================
@@ -269,6 +295,7 @@ export function registerGiftRoutes(app: Express) {
       res.json({
         accountUsername: (s as any).giftsAccountUsername || null,
         enabled: !!(s as any).giftsBusinessConnectionId,
+        regularEnabled: regularGiftsAvailable(),
       });
     } catch (error) {
       sendError(res, error);
@@ -333,6 +360,11 @@ export function registerGiftRoutes(app: Express) {
     const uid = userId(req);
     let claimed: { player: UserGift; nft: UserGift } | null = null;
     try {
+      // A regular gift: the bot buys it from Telegram and sends it, no stock needed
+      const [own] = await db.select().from(userGifts).where(and(eq(userGifts.id, req.params.id), eq(userGifts.odejs, uid)));
+      const ownCol = own ? (await collectionsById([own.collectionId])).get(own.collectionId) : undefined;
+      if (own && ownCol?.kind === "regular") return await withdrawRegular(req, res, uid, ownCol);
+
       const connectionId = await getConnectionId();
       if (!connectionId) return res.status(503).json({ error: "Gift withdrawals are not available right now" });
       const user = await storage.getUser(uid);

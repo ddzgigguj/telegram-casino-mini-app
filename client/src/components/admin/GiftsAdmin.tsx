@@ -19,6 +19,7 @@ interface AdminCollection {
   isActive: boolean;
   priceAuto: boolean;
   marketFloorUsd: number | null;
+  kind: "nft" | "regular";
   houseStock: number;
   inPlayerInventories: number;
 }
@@ -164,6 +165,7 @@ function CollectionsCard() {
   const [drafts, setDrafts] = useState<Record<string, { price: string; image: string; active: boolean; auto: boolean }>>({});
   const [query, setQuery] = useState("");
   const [onlyActive, setOnlyActive] = useState(false);
+  const [kind, setKind] = useState<"all" | "nft" | "regular">("all");
   const [limit, setLimit] = useState(30);
   const emptyNew = { name: "", price: "", image: "" };
   const [draftNew, setDraftNew] = useState(emptyNew);
@@ -216,6 +218,7 @@ function CollectionsCard() {
         <p className="text-xs text-muted-foreground">
           Подарок участвует в апгрейде и кейсах, только если коллекция включена и у неё есть цена.
           «Авто» — цена следует за рынком; выключите, чтобы задать свою. «Склад» — NFT, которые можно выдать при выводе.
+          Обычные подарки (мишка, роза, сердце…) при выводе бот покупает в Telegram за звёзды со своего баланса — держите на боте запас звёзд.
         </p>
         <div className="grid grid-cols-2 gap-2">
           <Button
@@ -233,6 +236,13 @@ function CollectionsCard() {
             Выключить все{activeCount ? ` (${activeCount})` : ""}
           </Button>
         </div>
+        <div className="grid grid-cols-3 gap-1">
+          {([["all", "Все"], ["nft", "NFT"], ["regular", "Обычные"]] as const).map(([k, label]) => (
+            <Button key={k} size="sm" variant={kind === k ? "default" : "outline"} className="h-7 text-xs" onClick={() => { setKind(k); setLimit(30); }} data-testid={`filter-kind-${k}`}>
+              {label} ({k === "all" ? rows.length : rows.filter((c) => (c.kind ?? "nft") === k).length})
+            </Button>
+          ))}
+        </div>
         <div className="flex items-center gap-2">
           <Input className="h-8 text-xs" placeholder={`Поиск среди ${rows.length} коллекций`} value={query} onChange={(e) => { setQuery(e.target.value); setLimit(30); }} data-testid="input-nft-search" />
           <label className="flex items-center gap-1 text-[11px] whitespace-nowrap"><Switch checked={onlyActive} onCheckedChange={setOnlyActive} /> Включённые</label>
@@ -240,7 +250,7 @@ function CollectionsCard() {
         {(() => {
           const q = query.trim().toLowerCase();
           const list = rows
-            .filter((c) => (!onlyActive || c.isActive) && (!q || c.name.toLowerCase().includes(q) || c.id.includes(q)))
+            .filter((c) => (kind === "all" || (c.kind ?? "nft") === kind) && (!onlyActive || c.isActive) && (!q || c.name.toLowerCase().includes(q) || c.id.includes(q)))
             .sort((a, b) => Number(b.isActive) - Number(a.isActive) || b.priceStars - a.priceStars);
           return (
             <>
@@ -252,7 +262,7 @@ function CollectionsCard() {
               <div className="flex-1 min-w-0">
                 <div className="text-sm font-semibold truncate">{c.name}</div>
                 <div className="text-[10px] text-muted-foreground">
-                  {c.marketFloorUsd ? `рынок $${c.marketFloorUsd.toLocaleString("en-US")} · ` : ""}склад {c.houseStock} · у игроков {c.inPlayerInventories}
+                  {c.marketFloorUsd ? `рынок $${c.marketFloorUsd.toLocaleString("en-US")} · ` : ""}{c.kind === "regular" ? "обычный подарок" : `склад ${c.houseStock}`} · у игроков {c.inPlayerInventories}
                 </div>
                 {c.marketFloorUsd ? (
                   <label className="flex items-center gap-1 text-[10px] text-muted-foreground mt-1"><Switch className="scale-75 -ml-1" checked={d.auto} onCheckedChange={(v) => setDraft(c, { auto: v })} /> Авто-цена</label>

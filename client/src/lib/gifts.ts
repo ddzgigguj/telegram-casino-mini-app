@@ -7,6 +7,7 @@ export interface GiftCollectionView {
   name: string;
   value: number;
   imageUrl: string | null;
+  kind?: "nft" | "regular";
 }
 
 export interface InventoryItem {
@@ -21,6 +22,7 @@ export interface InventoryItem {
   value: number;
   priced: boolean;
   isNft: boolean;
+  kind?: "nft" | "regular";
   status: "available" | "withdrawing";
   source: string;
 }
@@ -64,7 +66,7 @@ export function useGiftCollections() {
 }
 
 export function useGiftInfo() {
-  return useQuery<{ accountUsername: string | null; enabled: boolean }>({ queryKey: ["/api/gifts/info"], staleTime: 60_000 });
+  return useQuery<{ accountUsername: string | null; enabled: boolean; regularEnabled?: boolean }>({ queryKey: ["/api/gifts/info"], staleTime: 60_000 });
 }
 
 /** After any action that changes balance or items. */
