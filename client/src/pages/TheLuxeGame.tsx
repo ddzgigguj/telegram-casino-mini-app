@@ -10,7 +10,7 @@ import { Minus, Plus, Zap, RotateCcw, Menu, Info, Home, Volume2, Music, X } from
 import { motion, AnimatePresence } from "framer-motion";
 
 import { SlotSymbol } from "@/components/gs/SlotSymbols";
-import { slotSfx } from "@/lib/slotSfx";
+import { slotSfx, preloadSlotSounds } from "@/lib/slotSfx";
 import { GameHeader } from "@/components/GameHeader";
 
 interface TheLuxeGameProps {
@@ -300,6 +300,7 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
   }, [showBonusIntro]);
 
   useEffect(() => { displayGridRef.current = displayGrid; }, [displayGrid]);
+  useEffect(() => { void preloadSlotSounds(); }, []);
 
   // Counts the win up like a coin meter
   const rollRaf = useRef(0);
