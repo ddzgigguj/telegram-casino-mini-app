@@ -73,6 +73,16 @@ function tone(freq: number, seconds: number, opts: { type?: OscillatorType; gain
 }
 
 export const sfx = {
+  /** Mine game: pickaxe on a block, darker for harder blocks */
+  dig: (hardness = 0) => { noise(0.07, { freq: 2400 - hardness * 250, q: 1.6, gain: 0.55 }); tone(220 - hardness * 18, 0.05, { type: "square", gain: 0.07 }); },
+  /** Item lands in the inventory slot */
+  land: (i = 0) => { tone(330 + i * 55, 0.06, { type: "square", gain: 0.06 }); noise(0.04, { freq: 1200, q: 1, gain: 0.2 }); },
+  /** Eye of Ender chime */
+  eye: (n = 0) => [0, 1].forEach((k) => tone(880 * Math.pow(1.335, n) * (k ? 1.5 : 1), 0.4, { type: "sine", gain: 0.09, delay: k * 0.07 })),
+  /** Wooden chest lid */
+  chestOpen: () => { noise(0.18, { freq: 500, q: 1.2, gain: 0.5 }); tone(140, 0.12, { type: "triangle", gain: 0.12, slideTo: 90 }); },
+  /** Pickaxe becomes diamond */
+  enchant: () => [0, 1, 2, 3, 4].forEach((i) => tone(1046 * Math.pow(1.19, i), 0.22, { type: "sine", gain: 0.07, delay: i * 0.045 })),
   /** UI click */
   click: () => tone(900, 0.05, { type: "square", gain: 0.06 }),
   /** An item drops into a slot */

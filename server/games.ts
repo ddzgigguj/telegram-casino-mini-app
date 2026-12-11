@@ -3,6 +3,7 @@ import { z } from "zod";
 import { roundMoney, type Currency, type GameRound } from "@shared/schema";
 import { storage } from "./storage";
 import { secureRandom, secureInt, securePick, secureShuffle, secureId } from "./rng";
+import { generateMdGrid, rollTopReel, resolveMdSpin, MD_SYMBOL, MD_FREE_SPINS, MD_BONUS_PRICE, MD_EXTRA_CHANCE_PRICE, type MdGrid } from "./minedrop";
 import {
   currencyField, validateBetAmount, sendError, settleInstantRound, recordClosedRound, balanceOf, BetValidationError,
 } from "./gameSettlement";
@@ -270,6 +271,7 @@ interface BonusState {
   stickyFrames?: StickyFrame[];
   bonusTrigger?: string | null;
   grid?: unknown;
+  openedChests?: number[];
 }
 
 function regularBonusMultiplier(): number {
@@ -992,7 +994,7 @@ export function registerGameRoutes(app: Express) {
     }
   });
 
-  // ---------------- MINEDROP (free-spin grid on the server) ----------------
+  // ---------------- MINEDROP (rules in server/minedrop.ts) ----------------
   app.post("/api/games/minedrop/spin", async (req, res) => {
     try {
       const userId = getUserId(req);
@@ -1007,57 +1009,92 @@ export function registerGameRoutes(app: Express) {
       let currency: Currency = data.currency;
       let bet: number;
       let bonus: { round: GameRound; state: BonusState } | null = null;
-      let storedGrid: MinedropBlock[][] | null = null;
+      let grid: MdGrid;
+      let opened: number[] = [];
       if (data.isFreeSpins) {
         bonus = await consumeFreeSpin(userId, "minedrop_freespins");
-        if (!bonus) return res.status(400).json({ error: "No free spins available" });
+        if (!bonus) return res.status(400).json({ error: "No free spins available", errorRu: "Бесплатных спинов нет" });
         currency = bonus.round.currency as Currency;
         bet = bonus.state.betAmount;
-        storedGrid = (bonus.state.grid as MinedropBlock[][] | undefined) ?? null;
+        grid = (bonus.state.grid as MdGrid | undefined) ?? generateMdGrid(secureRandom);
+        opened = bonus.state.openedChests ?? [];
       } else {
         if (data.bet === undefined) throw new BetValidationError("Bet amount required");
         bet = data.bet;
         validateBetAmount("minedrop", bet, currency);
+        grid = generateMdGrid(secureRandom);
       }
 
-      const cost = bonus ? 0 : data.isBonusBuy ? bet * 100 : data.extraChance ? bet * 3 : bet;
-      const settings = await storage.getSettings();
-      const rtp = (settings.minedropRtpPercent ?? 45) / 100;
+      const bonusBuy = !bonus && data.isBonusBuy;
+      const extraChance = !bonus && !bonusBuy && data.extraChance;
+      const cost = bonus ? 0 : bonusBuy ? bet * MD_BONUS_PRICE : extraChance ? bet * MD_EXTRA_CHANCE_PRICE : bet;
+      const rtp = await getRtp("minedropRtpPercent");
       const canWin = secureRandom() < rtp;
-      const spin = generateMinedropSpin(bet, canWin, storedGrid, !bonus && data.extraChance, !bonus && data.isBonusBuy);
+
+      // In free spins Eyes do not appear; a bonus buy lands three of them
+      const reel = rollTopReel(secureRandom, {
+        eyeChance: bonus || bonusBuy ? 0 : !canWin ? 0.004 : extraChance ? 0.042 : 0.019,
+        weak: !canWin && !bonusBuy,
+        forceEyes: bonusBuy,
+      });
+      if (!canWin && !bonusBuy) {
+        // a losing spin may not start the bonus
+        let eyes = 0;
+        for (const row of reel) for (let c = 0; c < row.length; c++) {
+          if (row[c] === MD_SYMBOL.EYE && ++eyes > 2) row[c] = MD_SYMBOL.EMPTY;
+        }
+      }
+      const spin = resolveMdSpin(secureRandom, grid, reel, opened, bet);
       const payout = spin.totalWin > 0 ? await applyWinLimit(Math.max(bet, cost), spin.totalWin, currency) : 0;
 
       const user = await settleInstantRound({
         userId, gameType: "minedrop", currency, amount: roundMoney(cost || bet), payout, chargeStake: !bonus,
-        gameData: { scatterCount: spin.scatterCount, freeSpin: !!bonus, extraChance: data.extraChance, bonusBuy: data.isBonusBuy },
+        gameData: { scatterCount: spin.scatterCount, freeSpin: !!bonus, extraChance, bonusBuy, chests: spin.chestMultiplier },
       });
 
       if (bonus) {
-        await finishFreeSpinRoundIfDone(bonus.round, bonus.state, { ...bonus.state, grid: spin.blockGrid });
+        await finishFreeSpinRoundIfDone(bonus.round, bonus.state, { ...bonus.state, grid: spin.blockGrid, openedChests: spin.openedChests });
       }
 
       let awardedFreeSpins = 0;
-      if (spin.scatterCount >= 3 && (canWin || (!bonus && data.isBonusBuy))) {
-        awardedFreeSpins = 5 + (spin.scatterCount - 3); // bonus mode: 5 pickaxe spins on a kept grid
-        await grantFreeSpins(userId, "minedrop_freespins", currency, bet, awardedFreeSpins, { grid: spin.blockGrid });
+      if (!bonus && spin.scatterCount >= 3) {
+        awardedFreeSpins = MD_FREE_SPINS;
+        // The bonus starts on a fresh mine that then stays between the free spins
+        await grantFreeSpins(userId, "minedrop_freespins", currency, bet, awardedFreeSpins, { grid: generateMdGrid(secureRandom), openedChests: [] });
       }
       const remaining = await storage.getActiveGameRound(userId, "minedrop_freespins");
+      const remainingState = remaining ? parseState<BonusState>(remaining) : null;
 
       res.json({
         topReel: spin.topReel,
         startGrid: spin.startGrid,
         blockGrid: spin.blockGrid,
-        nextBlockGrid: !bonus && awardedFreeSpins === 0 ? generateMinedropGrid() : null,
+        events: spin.events,
+        blockWin: roundMoney(spin.blockWin),
+        chestMultiplier: spin.chestMultiplier,
         totalWin: payout,
-        brokenBlocks: spin.brokenBlocks,
-        chestMultipliers: spin.chestMultipliers,
         scatterCount: spin.scatterCount,
         awardedFreeSpins,
-        freeSpinsRemaining: remaining ? parseState<BonusState>(remaining).remaining : 0,
+        freeSpinsRemaining: remainingState?.remaining ?? 0,
+        // the mine the next spin will use (bonus mine, or null = new one each paid spin)
+        nextGrid: remainingState ? (remainingState.grid as MdGrid | undefined) ?? null : null,
         newBalance: balanceOf(user, currency),
       });
     } catch (error) {
       sendError(res, error, "Minedrop spin error");
+    }
+  });
+
+  // Current bonus mine, to draw it after a reload
+  app.get("/api/games/minedrop/state", async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const round = await storage.getActiveGameRound(userId, "minedrop_freespins");
+      if (!round) return res.json({ freeSpins: 0, grid: null, openedChests: [] });
+      const state = parseState<BonusState>(round);
+      res.json({ freeSpins: state.remaining, betAmount: state.betAmount, grid: state.grid ?? null, openedChests: state.openedChests ?? [] });
+    } catch (error) {
+      sendError(res, error, "Minedrop state error");
     }
   });
 
@@ -1305,124 +1342,4 @@ function generateEgyptSpin(bet: number, canWin: boolean) {
   totalWin *= multiplier;
 
   return { grid, totalWin: roundMoney(totalWin), winCells: Array.from(new Set(winCells)), scatterCount, miniSlot: { symbols: miniSymbols, multiplier } };
-}
-
-interface MinedropBlock { type: number; durability: number; maxDurability: number; broken: boolean }
-
-const BLOCK_DURABILITY = [1, 2, 4, 5, 6, 7];
-const BLOCK_PAYOUTS = [0, 0.1, 1, 3, 5, 25];
-const PICKAXE_HITS = [1, 2, 3, 5];
-
-function generateMinedropGrid(): MinedropBlock[][] {
-  const grid: MinedropBlock[][] = [];
-  for (let row = 0; row < 6; row++) {
-    const rowData: MinedropBlock[] = [];
-    for (let col = 0; col < 5; col++) {
-      const r = secureRandom();
-      const type = r < 0.25 ? 0 : r < 0.50 ? 1 : r < 0.70 ? 2 : r < 0.85 ? 3 : r < 0.95 ? 4 : 5;
-      rowData.push({ type, durability: BLOCK_DURABILITY[type], maxDurability: BLOCK_DURABILITY[type], broken: false });
-    }
-    grid.push(rowData);
-  }
-  return grid;
-}
-
-function generateMinedropSpin(bet: number, canWin: boolean, storedGrid: MinedropBlock[][] | null, extraChance: boolean, bonusBuy: boolean) {
-  const blockGrid: MinedropBlock[][] = storedGrid ? storedGrid.map((r) => r.map((b) => ({ ...b }))) : generateMinedropGrid();
-  // The grid the player sees before the pickaxes fall (the client animates from it)
-  const startGrid: MinedropBlock[][] = blockGrid.map((r) => r.map((b) => ({ ...b })));
-  const topReel: number[][] = [];
-  let scatterCount = 0;
-  const scatterChance = extraChance ? 0.10 : 0.02;
-  const randomPickaxe = () => {
-    const p = secureRandom();
-    return p < 0.3 ? 0 : p < 0.6 ? 1 : p < 0.85 ? 2 : 3;
-  };
-
-  if (bonusBuy) {
-    const forced = [[0, 0], [1, 2], [2, 4]];
-    for (let row = 0; row < 3; row++) {
-      const rowData: number[] = [];
-      for (let col = 0; col < 5; col++) {
-        if (forced.some(([r, c]) => r === row && c === col)) { rowData.push(6); scatterCount++; }
-        else rowData.push(randomPickaxe());
-      }
-      topReel.push(rowData);
-    }
-  } else {
-    for (let row = 0; row < 3; row++) {
-      const rowData: number[] = [];
-      for (let col = 0; col < 5; col++) {
-        const r = secureRandom();
-        let symbol: number;
-        if (r < scatterChance) { symbol = 6; scatterCount++; }
-        else if (r < scatterChance + 0.015) symbol = 5;
-        else if (r < scatterChance + 0.03) symbol = 4;
-        else if (r < scatterChance + 0.50) symbol = 7;
-        else symbol = canWin ? randomPickaxe() : secureRandom() < 0.7 ? 0 : 1;
-        rowData.push(symbol);
-      }
-      topReel.push(rowData);
-    }
-  }
-
-  let totalWin = 0;
-  const brokenBlocks: Array<{ row: number; col: number; payout: number; blockType: number }> = [];
-  const chestMultipliers: Array<{ col: number; multiplier: number }> = [];
-  const breakBlock = (row: number, col: number) => {
-    const block = blockGrid[row][col];
-    block.broken = true;
-    block.durability = 0;
-    const payout = BLOCK_PAYOUTS[block.type] * bet;
-    totalWin += payout;
-    brokenBlocks.push({ row, col, payout, blockType: block.type });
-  };
-
-  for (let col = 0; col < 5; col++) {
-    const column = [0, 1, 2].map((row) => topReel[row][col]);
-    const hasSpellbook = column.includes(4);
-    const hasTnt = column.includes(5);
-    let totalHits = column.filter((s) => s <= 3).reduce((sum, s) => sum + (hasSpellbook ? 5 : PICKAXE_HITS[s]), 0);
-
-    if (hasTnt) {
-      for (let row = 0; row < 6; row++) {
-        if (!blockGrid[row][col].broken) {
-          breakBlock(row, col);
-          if (col > 0 && !blockGrid[row][col - 1].broken) breakBlock(row, col - 1);
-          if (col < 4 && !blockGrid[row][col + 1].broken) breakBlock(row, col + 1);
-          break;
-        }
-      }
-    }
-
-    for (let row = 0; row < 6 && totalHits > 0; row++) {
-      const block = blockGrid[row][col];
-      if (block.broken) continue;
-      if (totalHits >= block.durability) {
-        totalHits -= block.durability;
-        breakBlock(row, col);
-      } else {
-        block.durability -= totalHits;
-        totalHits = 0;
-      }
-    }
-
-    if (blockGrid.every((r) => r[col].broken)) {
-      const m = secureRandom();
-      const multiplier = m < 0.5 ? 2 : m < 0.75 ? 3 : m < 0.9 ? 5 : m < 0.97 ? 10 : m < 0.995 ? 50 : 100;
-      chestMultipliers.push({ col, multiplier });
-    }
-  }
-
-  totalWin *= chestMultipliers.reduce((product, c) => product * c.multiplier, 1);
-  if (!canWin && totalWin > bet) {
-    const reduced = Math.min(totalWin * 0.1, bet * 0.5);
-    // Scale the per-block amounts too, so what the player sees adds up to what is paid
-    const k = reduced / totalWin;
-    for (const b of brokenBlocks) b.payout = roundMoney(b.payout * k);
-    totalWin = reduced;
-  }
-  for (const b of brokenBlocks) b.payout = roundMoney(b.payout);
-
-  return { topReel, startGrid, blockGrid, totalWin: roundMoney(totalWin), brokenBlocks, chestMultipliers, scatterCount };
 }
