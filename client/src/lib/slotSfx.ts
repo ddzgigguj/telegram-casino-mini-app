@@ -5,12 +5,15 @@
  */
 import { audio } from "./sfx";
 
-/* Recorded chip sounds from Kenney's "Casino Audio" (CC0, kenney.nl), in /sounds/kenney */
+/* Recorded sounds from Kenney's "Casino Audio" and "Impact Sounds" (CC0, kenney.nl), in /sounds/kenney */
 const SAMPLE_NAMES = {
   handle: ["chips-handle-1", "chips-handle-3", "chips-handle-5"],
   lay: ["chip-lay-1", "chip-lay-2", "chip-lay-3"],
   stack: ["chips-stack-1", "chips-stack-2", "chips-stack-3", "chips-stack-4"],
   collide: ["chips-collide-1", "chips-collide-2", "chips-collide-3", "chips-collide-4"],
+  metal: ["impactMetal_medium_000", "impactMetal_medium_001", "impactMetal_medium_002", "impactMetal_medium_003"],
+  metalHeavy: ["impactMetal_heavy_000", "impactMetal_heavy_001", "impactMetal_heavy_002"],
+  bell: ["impactBell_heavy_000", "impactBell_heavy_001", "impactBell_heavy_002"],
 } as const;
 type SampleGroup = keyof typeof SAMPLE_NAMES;
 const samples: Partial<Record<SampleGroup, AudioBuffer[]>> = {};
@@ -211,7 +214,10 @@ export const slotSfx = {
     o.connect(g).connect(a.out);
     o.start(t);
     o.stop(t + 0.15);
-    if (!sample("lay", { gain: 0.9, rate: 0.85 + i * 0.03 })) {
+    // mechanical clack of the reel lock; the last reel lands heavier
+    const clack = i >= 4 ? sample("metalHeavy", { gain: 0.75 }) : sample("metal", { gain: 0.7, rate: 0.9 + i * 0.03 });
+    sample("lay", { gain: 0.45, rate: 0.85 + i * 0.03 });
+    if (!clack) {
       click(a, t, 1600, 0.35, 0.03);
       click(a, t + 0.035, 2600, 0.12, 0.02);
     }
@@ -222,6 +228,7 @@ export const slotSfx = {
     const a = audio();
     if (!a) return;
     const t = a.ctx.currentTime;
+    sample("bell", { gain: 0.55, rate: 1 + Math.min(4, n) * 0.12 });
     const base = [76, 79, 83, 88, 91][Math.min(4, n)];
     bell(a, NOTE(base), t, 1.1, 0.14);
     bell(a, NOTE(base + 7), t + 0.06, 0.9, 0.09);
