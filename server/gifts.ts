@@ -647,6 +647,21 @@ export function registerGiftRoutes(app: Express) {
     }
   });
 
+  // Switch every collection on or off at once (only priced ones can be switched on)
+  app.post("/api/admin/gifts/collections/bulk-active", async (req, res) => {
+    try {
+      const { active } = z.object({ active: z.boolean() }).parse(req.body);
+      const rows = active
+        ? await db.update(giftCollections).set({ isActive: true, updatedAt: new Date() })
+          .where(and(eq(giftCollections.isActive, false), sql`${giftCollections.priceStars} > 0`)).returning({ id: giftCollections.id })
+        : await db.update(giftCollections).set({ isActive: false, updatedAt: new Date() })
+          .where(eq(giftCollections.isActive, true)).returning({ id: giftCollections.id });
+      res.json({ changed: rows.length });
+    } catch (error) {
+      sendError(res, error, "Bulk update error");
+    }
+  });
+
   app.get("/api/admin/gifts/status", async (_req, res) => {
     try {
       const s = await storage.getSettings();

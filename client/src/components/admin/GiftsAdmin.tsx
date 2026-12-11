@@ -186,6 +186,18 @@ function CollectionsCard() {
     onError: (e) => toast({ title: "Не получилось", description: apiErrorText(e), variant: "destructive" }),
   });
 
+  const bulk = useMutation({
+    mutationFn: async (active: boolean) => (await apiRequest("POST", "/api/admin/gifts/collections/bulk-active", { active })).json(),
+    onSuccess: (r: { changed: number }, active) => {
+      setDrafts({});
+      invalidateAll();
+      toast({ title: active ? `Включено NFT: ${r.changed}` : `Выключено NFT: ${r.changed}` });
+    },
+    onError: (e) => toast({ title: "Ошибка", description: apiErrorText(e), variant: "destructive" }),
+  });
+  const activeCount = rows.filter((c) => c.isActive).length;
+  const canEnable = rows.filter((c) => !c.isActive && c.priceStars > 0).length;
+
   const addNew = () => {
     const name = draftNew.name.trim();
     if (!name || save.isPending) return;
@@ -205,6 +217,22 @@ function CollectionsCard() {
           Подарок участвует в апгрейде и кейсах, только если коллекция включена и у неё есть цена.
           «Авто» — цена следует за рынком; выключите, чтобы задать свою. «Склад» — NFT, которые можно выдать при выводе.
         </p>
+        <div className="grid grid-cols-2 gap-2">
+          <Button
+            size="sm" disabled={bulk.isPending || canEnable === 0}
+            onClick={() => { if (window.confirm(`Включить все NFT с ценой (${canEnable} шт.)? Они сразу появятся в апгрейде и смогут выпадать из кейсов.`)) bulk.mutate(true); }}
+            data-testid="button-enable-all-nft"
+          >
+            Включить все{canEnable ? ` (${canEnable})` : ""}
+          </Button>
+          <Button
+            size="sm" variant="outline" disabled={bulk.isPending || activeCount === 0}
+            onClick={() => { if (window.confirm(`Выключить все включённые NFT (${activeCount} шт.)?`)) bulk.mutate(false); }}
+            data-testid="button-disable-all-nft"
+          >
+            Выключить все{activeCount ? ` (${activeCount})` : ""}
+          </Button>
+        </div>
         <div className="flex items-center gap-2">
           <Input className="h-8 text-xs" placeholder={`Поиск среди ${rows.length} коллекций`} value={query} onChange={(e) => { setQuery(e.target.value); setLimit(30); }} data-testid="input-nft-search" />
           <label className="flex items-center gap-1 text-[11px] whitespace-nowrap"><Switch checked={onlyActive} onCheckedChange={setOnlyActive} /> Включённые</label>
