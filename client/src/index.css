@@ -428,3 +428,9 @@ button:focus-visible, input:focus-visible { outline: 2px solid #ffce6b; outline-
 @media (prefers-reduced-motion: reduce) { .gs-bulb, .gs-tense, .gs-shine { animation: none !important; } }
 .gs-neon { text-shadow: 0 0 4px #fff, 0 0 10px #ff4fa0, 0 0 20px #ff4fa0, 0 0 34px #ff2a7a; animation: gs-neon 3s ease-in-out infinite; }
 @keyframes gs-neon { 0%, 18%, 22%, 100% { opacity: 1; } 20% { opacity: .55; } }
+
+/* Upgrade chance slider */
+.gs-range { -webkit-appearance: none; appearance: none; height: 8px; border-radius: 999px; background: linear-gradient(90deg, #f0a419, #ffd75e); outline: none; }
+.gs-range:disabled { opacity: .4; }
+.gs-range::-webkit-slider-thumb { -webkit-appearance: none; width: 24px; height: 24px; border-radius: 50%; background: #fff7df; border: 3px solid #f0a419; box-shadow: 0 0 10px rgba(255,206,107,.8); cursor: pointer; }
+.gs-range::-moz-range-thumb { width: 22px; height: 22px; border-radius: 50%; background: #fff7df; border: 3px solid #f0a419; box-shadow: 0 0 10px rgba(255,206,107,.8); cursor: pointer; }

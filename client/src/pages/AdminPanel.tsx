@@ -862,7 +862,7 @@ export default function AdminPanel({ onBack }: AdminPanelProps) {
     return names[type] || type;
   };
 
-  if (!user?.isAdmin && user?.username !== "Nahalist") {
+  if (!user?.isAdmin) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center p-4">
         <Card className="max-w-md w-full">
@@ -989,7 +989,7 @@ export default function AdminPanel({ onBack }: AdminPanelProps) {
             </Button>
             <h1 className="text-xl font-bold">{t("adminPanel")}</h1>
           </div>
-          <Badge variant="outline" className="bg-primary/10">@Nahalist</Badge>
+          <Badge variant="outline" className="bg-primary/10">Admin</Badge>
         </div>
 
         <Tabs defaultValue="users">

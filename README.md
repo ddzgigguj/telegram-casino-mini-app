@@ -199,7 +199,7 @@ Admin rights are assigned via the `isAdmin` flag in the database. Set it to `tru
 
 ## Installation & Setup
 
-> **Need help with installation?** Contact [@Nahalist](https://t.me/Nahalist) on Telegram for full setup assistance, server configuration, and Telegram bot integration.
+> **Need help with installation?** Contact [@grandStake_help](https://t.me/grandStake_help) on Telegram.
 
 Game assets and visual resources are provided separately after purchase to protect the product.
 
@@ -213,9 +213,7 @@ This project is sold as-is for commercial use. All rights transfer to the buyer 
 
 ## Contact
 
-**Telegram:** [@Nahalist](https://t.me/Nahalist)
-
-For purchase inquiries, customization requests, installation help, or technical questions -- message me directly on Telegram.
+**Support:** [@grandStake_help](https://t.me/grandStake_help)
 
 ---
 

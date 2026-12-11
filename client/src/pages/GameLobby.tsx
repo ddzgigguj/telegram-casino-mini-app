@@ -161,7 +161,7 @@ export function GameLobby({ isVip, vipTier, totalDeposited, odejs, onSelectGame,
         <p className="text-xs text-muted-foreground">{t("fairPlayDescription")}</p>
         <div className="flex items-center justify-center gap-1.5 text-muted-foreground text-xs">
           <MessageCircle className="w-3.5 h-3.5" />
-          {t("support")}: <a href="https://t.me/paniccar" className="text-primary" target="_blank" rel="noopener noreferrer">@paniccar</a>
+          {t("support")}: <a href="https://t.me/grandStake_help" className="text-primary" target="_blank" rel="noopener noreferrer">@grandStake_help</a>
         </div>
       </footer>
 

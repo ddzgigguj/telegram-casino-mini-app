@@ -325,7 +325,7 @@ export function PokerLobby({ balance, onBack, onJoinTable, onOpenWallet }: Poker
   const [spinBuyIn, setSpinBuyIn] = useState<number>(1);
   const [spinGoMatch, setSpinGoMatch] = useState<SpinGoMatchInfo | null>(null);
   
-  const isAdmin = user?.username === "Nahalist";
+  const isAdmin = !!user?.isAdmin;
 
   const { data: rakeData } = useQuery<{ totalRake: number }>({
     queryKey: ["/api/admin/poker/rake"],

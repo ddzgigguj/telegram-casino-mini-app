@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { motion, AnimatePresence, animate, useMotionValue, useTransform } from "framer-motion";
 import { ArrowRight, Check, Sparkles, X } from "lucide-react";
-import { upgradeChance, UPGRADE_HOUSE_EDGE, UPGRADE_MIN_CHANCE } from "@shared/schema";
+import { upgradeChance, UPGRADE_HOUSE_EDGE, UPGRADE_MIN_CHANCE, UPGRADE_MAX_CHANCE } from "@shared/schema";
 import { apiRequest } from "@/lib/queryClient";
 import { useTelegram } from "@/components/TelegramProvider";
 import { useToast } from "@/hooks/use-toast";
@@ -45,6 +45,17 @@ export function UpgradePage({ onOpenWallet }: { onOpenWallet: () => void }) {
   const targets = useMemo(() => collections.filter((c) => c.value > stakeValue), [collections, stakeValue]);
   const target = collections.find((c) => c.id === targetId && c.value > stakeValue) ?? null;
   const chance = target ? upgradeChance(stakeValue, target.value) : 0;
+
+  // Slider: picks the chance; the Stars added from the balance make up the difference
+  const giftsValue = stakeValue - starsStake;
+  const starsFor = (c: number) => (target ? Math.max(0, Math.ceil((c * target.value) / (1 - UPGRADE_HOUSE_EDGE) - giftsValue)) : 0);
+  const sliderMin = target ? Math.max(UPGRADE_MIN_CHANCE, upgradeChance(giftsValue, target.value)) : 0;
+  const sliderMax = target ? Math.max(sliderMin, Math.min(UPGRADE_MAX_CHANCE, upgradeChance(giftsValue + balance, target.value))) : 0;
+  const sliderOn = !!target && sliderMax - sliderMin > 0.0005;
+  const setChance = (c: number) => {
+    const clamped = Math.min(sliderMax, Math.max(sliderMin, c));
+    setStarsStake(Math.min(Math.floor(balance), clamped <= upgradeChance(giftsValue, target!.value) ? 0 : starsFor(clamped)));
+  };
 
   // Keep a valid target when the stake changes
   useEffect(() => {
@@ -170,6 +181,29 @@ export function UpgradePage({ onOpenWallet }: { onOpenWallet: () => void }) {
             <div className="text-[11px] text-muted-foreground">Хочу получить</div>
             <div className="text-sm font-semibold truncate my-1 h-9 flex items-center">{target?.name ?? "—"}</div>
             {target ? <Stars value={target.value} className="text-sm" /> : <span className="text-sm text-muted-foreground">—</span>}
+          </div>
+        </div>
+
+        {/* Chance slider */}
+        <div className="relative mt-3 panel-soft px-3 py-2.5" data-testid="upgrade-slider">
+          <div className="flex items-center justify-between text-xs mb-1.5">
+            <span className="text-muted-foreground">Шанс <b className="text-foreground tabular-nums">{(chance * 100).toFixed(1)}%</b></span>
+            <span className="text-muted-foreground">Коэффициент <b className="gold-text tabular-nums">×{target && stakeValue > 0 ? (target.value / stakeValue).toFixed(2) : "—"}</b></span>
+          </div>
+          <input
+            type="range"
+            min={sliderMin * 1000}
+            max={sliderMax * 1000}
+            step={1}
+            value={Math.min(sliderMax, Math.max(sliderMin, chance)) * 1000}
+            disabled={!sliderOn || spinning}
+            onChange={(e) => setChance(Number(e.target.value) / 1000)}
+            className="gs-range w-full"
+            style={{ background: `linear-gradient(90deg,#f0a419,#ffd75e) 0 / ${sliderMax > sliderMin ? ((Math.min(sliderMax, Math.max(sliderMin, chance)) - sliderMin) / (sliderMax - sliderMin)) * 100 : 0}% 100% no-repeat, #2a1c4c` }}
+            data-testid="input-upgrade-slider"
+          />
+          <div className="text-[10px] text-muted-foreground mt-1">
+            {!target ? "Выберите цель" : !sliderOn ? (balance < 1 ? "Пополните баланс, чтобы двигать шанс" : "Шанс уже максимальный") : starsStake > 0 ? <>Добавлено с баланса: <b className="text-foreground">{formatStars(starsStake)} ★</b></> : "Двигайте ползунок — звёзды с баланса добавятся к ставке"}
           </div>
         </div>
 

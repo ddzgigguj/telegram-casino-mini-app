@@ -12,6 +12,44 @@ function getAppUrl(): string | null {
   return url.startsWith("http") ? url : `https://${url}`;
 }
 
+export const SUPPORT_USERNAME = "grandStake_help";
+
+function welcomeKeyboard(ru: boolean, startParam?: string): TelegramBot.InlineKeyboardMarkup {
+  const play = playKeyboard(ru ? "🎮 ИГРАТЬ" : "🎮 PLAY NOW", startParam);
+  const support = [{ text: ru ? "💬 Поддержка" : "💬 Support", url: `https://t.me/${SUPPORT_USERNAME}` }];
+  return { inline_keyboard: [...(play?.inline_keyboard ?? []), support] };
+}
+
+function welcomeText(ru: boolean, firstName: string, invited: boolean): string {
+  const name = firstName ? `, ${escapeHtml(firstName.slice(0, 64))}` : "";
+  if (ru) {
+    return (
+      `👑 <b>GRAND STAKE</b> — казино прямо в Telegram\n\n` +
+      `Привет${name}! 👋\n\n` +
+      `🎁 <b>50 ★ в подарок</b> — начислим при первом входе.` +
+      (invited ? `\n🤝 <b>Вас пригласил друг!</b>` : "") +
+      `\n\n🎮 <b>Игры:</b> Poker, Blackjack, Crash, Avia Masters, Mines, Dice, Шахта, слоты The Luxe и Egypt Treasures, Turtle Race, Камень-ножницы-бумага\n` +
+      `📦 <b>Кейсы и апгрейд</b> — выигрывайте NFT и подарки Telegram\n` +
+      `⚡️ Пополнение звёздами, вывод подарков прямо в Telegram\n` +
+      `🔒 Честный проверяемый генератор случайных чисел\n\n` +
+      `💬 Поддержка: @${SUPPORT_USERNAME}\n` +
+      `🔞 18+. Играйте ответственно.`
+    );
+  }
+  return (
+    `👑 <b>GRAND STAKE</b> — a casino right inside Telegram\n\n` +
+    `Hi${name}! 👋\n\n` +
+    `🎁 <b>50 ★ free</b> — credited on your first login.` +
+    (invited ? `\n🤝 <b>You were invited by a friend!</b>` : "") +
+    `\n\n🎮 <b>Games:</b> Poker, Blackjack, Crash, Avia Masters, Mines, Dice, Minedrop, The Luxe and Egypt Treasures slots, Turtle Race, Rock-Paper-Scissors\n` +
+    `📦 <b>Cases and upgrades</b> — win NFTs and Telegram gifts\n` +
+    `⚡️ Deposit with Stars, withdraw gifts straight to Telegram\n` +
+    `🔒 Provably fair random numbers\n\n` +
+    `💬 Support: @${SUPPORT_USERNAME}\n` +
+    `🔞 18+. Play responsibly.`
+  );
+}
+
 function playKeyboard(text: string, startParam?: string): TelegramBot.InlineKeyboardMarkup | undefined {
   const url = getAppUrl();
   if (!url) return undefined;
@@ -89,17 +127,11 @@ export function initTelegramBot() {
       const startParam = /^[A-Za-z0-9_-]{1,64}$/.test(rawParam) ? rawParam.replace(/^ref_/, "") : undefined;
 
       // T-06: the list matches the games that are actually in the app
-      const text =
-        "🎰 <b>Welcome!</b>\n\n" +
-        "🎮 <b>Games:</b>\n" +
-        "♠️ Poker\n🚀 Crash\n💣 Mines\n🎲 Dice\n💎 The Luxe\n🏺 Egypt Treasures\n⛏ Minedrop\n" +
-        "✂️ Rock-Paper-Scissors\n🐢 Turtle Race\n🃏 Blackjack\n✈️ Avia Masters\n\n" +
-        "💵 New players get <b>$1</b> to start." +
-        (startParam ? "\n🎁 <b>You were invited by a friend!</b>" : "") +
-        "\n\n🔞 18+. Play responsibly.";
+      const ru = /^(ru|uk|be|kk|uz|ky|tg|hy|az)/i.test(msg.from?.language_code || "ru");
+      const text = welcomeText(ru, msg.from?.first_name || "", !!startParam);
 
       try {
-        await bot!.sendMessage(chatId, text, { parse_mode: "HTML", reply_markup: playKeyboard("🎮 PLAY NOW", startParam) });
+        await bot!.sendMessage(chatId, text, { parse_mode: "HTML", reply_markup: welcomeKeyboard(ru, startParam) });
       } catch (err) {
         console.error("Failed to send start message:", err);
       }

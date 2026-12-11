@@ -305,8 +305,15 @@ function CollectionsCard() {
 
 const emptyCase = (): Omit<AdminCase, "id" | "rtp"> & { id: string | null } => ({
   id: null, name: "", priceStars: 100, imageUrl: null, isActive: true, sortOrder: 0,
-  items: [{ kind: "stars", starsAmount: 50, collectionId: null, weight: 50 }],
+  items: [{ kind: "stars", starsAmount: 50, collectionId: null, weight: 100 }],
 });
+
+/** Weights are stored as they are; in the editor they are shown as chances that add up to 100%. */
+const round3 = (n: number) => Math.round(n * 1000) / 1000;
+function toPercents(items: AdminCaseItem[]): AdminCaseItem[] {
+  const total = items.reduce((s, i) => s + (i.weight || 0), 0);
+  return items.map((i) => ({ ...i, weight: total > 0 ? round3((i.weight / total) * 100) : 0 }));
+}
 
 function CasesCard() {
   const { toast } = useToast();
@@ -351,7 +358,7 @@ function CasesCard() {
               <div className="text-sm font-semibold truncate">{c.name} {!c.isActive && <Badge variant="secondary">выкл</Badge>}</div>
               <div className="text-[11px] text-muted-foreground">{c.priceStars} ★ · дропов {c.items.length} · RTP {c.rtp ?? "—"}%</div>
             </div>
-            <Button size="sm" variant="outline" onClick={() => setEdit({ ...c, items: c.items.map((i) => ({ ...i })) })}>Изменить</Button>
+            <Button size="sm" variant="outline" onClick={() => setEdit({ ...c, items: toPercents(c.items) })}>Изменить</Button>
             <Button size="icon" variant="outline" className="h-8 w-8" onClick={() => remove.mutate(c.id)}><Trash2 className="w-4 h-4" /></Button>
           </div>
         ))}
@@ -370,9 +377,8 @@ function CasesCard() {
             <Input placeholder="URL картинки (необязательно)" value={edit.imageUrl ?? ""} onChange={(e) => setEdit({ ...edit, imageUrl: e.target.value })} />
             <div className="flex items-center gap-2 text-sm"><Switch checked={edit.isActive} onCheckedChange={(v) => setEdit({ ...edit, isActive: v })} /> Активен</div>
 
-            <div className="text-xs text-muted-foreground">Дропы: звёзды или NFT (вес = относительная вероятность)</div>
+            <div className="text-xs text-muted-foreground">Дропы: звёзды или подарки. Укажите шанс выпадения каждого в процентах, сумма должна быть 100%.</div>
             {edit.items.map((it, idx) => {
-              const total = edit.items.reduce((s, i) => s + (i.weight || 0), 0);
               const col = it.kind === "gift" ? collections.find((c) => c.id === it.collectionId) : undefined;
               const willDrop = it.kind === "stars" || (!!col && col.isActive && col.priceStars > 0);
               return (
@@ -390,12 +396,19 @@ function CasesCard() {
                         onChange={(e) => setItem(idx, { collectionId: e.target.value || null })}
                         data-testid={`select-case-nft-${idx}`}
                       >
-                        <option value="">— выберите NFT —</option>
+                        <option value="">— выберите подарок —</option>
                         {collections.map((c) => <option key={c.id} value={c.id}>{c.name} · {c.priceStars > 0 ? `${c.priceStars}★` : "без цены"}{c.isActive ? "" : " · выкл"}</option>)}
                       </select>
                     )}
-                    <Input className="h-8 w-16 text-xs" type="number" placeholder="вес" value={it.weight} onChange={(e) => setItem(idx, { weight: Number(e.target.value) })} />
-                    <span className="text-[10px] text-muted-foreground w-11 text-right">{total > 0 ? `${((it.weight / total) * 100).toFixed(1)}%` : "—"}</span>
+                    <div className="flex items-center h-8 w-[74px] rounded-md border border-border bg-background px-1.5">
+                      <input
+                        className="w-full bg-transparent text-xs outline-none tabular-nums" type="number" step="0.01" min={0} max={100}
+                        placeholder="шанс" value={Number.isFinite(it.weight) ? it.weight : ""}
+                        onChange={(e) => setItem(idx, { weight: Math.max(0, Math.min(100, Number(e.target.value) || 0)) })}
+                        data-testid={`input-case-chance-${idx}`}
+                      />
+                      <span className="text-[11px] text-muted-foreground">%</span>
+                    </div>
                     <button onClick={() => setEdit({ ...edit, items: edit.items.filter((_, i) => i !== idx) })}><Trash2 className="w-3.5 h-3.5 text-muted-foreground" /></button>
                   </div>
                   {!willDrop && (
@@ -410,17 +423,35 @@ function CasesCard() {
               );
             })}
             <div className="grid grid-cols-2 gap-2">
-              <Button size="sm" variant="outline" onClick={() => setEdit({ ...edit, items: [...edit.items, { kind: "stars", starsAmount: 10, collectionId: null, weight: 10 }] })} data-testid="button-case-add-stars">
+              <Button size="sm" variant="outline" onClick={() => setEdit({ ...edit, items: [...edit.items, { kind: "stars", starsAmount: 10, collectionId: null, weight: 0 }] })} data-testid="button-case-add-stars">
                 <Plus className="w-4 h-4 mr-1" /> Звёзды
               </Button>
-              <Button size="sm" variant="outline" onClick={() => setEdit({ ...edit, items: [...edit.items, { kind: "gift", starsAmount: null, collectionId: collections.find((c) => c.isActive && c.priceStars > 0)?.id ?? null, weight: 1 }] })} data-testid="button-case-add-nft">
-                <Plus className="w-4 h-4 mr-1" /> NFT
+              <Button size="sm" variant="outline" onClick={() => setEdit({ ...edit, items: [...edit.items, { kind: "gift", starsAmount: null, collectionId: collections.find((c) => c.isActive && c.priceStars > 0)?.id ?? null, weight: 0 }] })} data-testid="button-case-add-nft">
+                <Plus className="w-4 h-4 mr-1" /> Подарок
               </Button>
             </div>
+            {(() => {
+              const sum = round3(edit.items.reduce((s, i) => s + (i.weight || 0), 0));
+              const ok = Math.abs(sum - 100) < 0.01;
+              const zero = edit.items.some((i) => !(i.weight > 0));
+              return (
+                <>
+                {zero && <div className="text-[11px] text-amber-300">У каждого дропа шанс должен быть больше 0%.</div>}
+                <div className={`flex items-center justify-between gap-2 text-xs rounded-md px-2 py-1.5 ${ok ? "bg-emerald-500/10 text-emerald-300" : "bg-amber-500/10 text-amber-300"}`}>
+                  <span>Сумма шансов: <b>{sum}%</b>{ok ? "" : sum > 100 ? ` — лишние ${round3(sum - 100)}%` : ` — не хватает ${round3(100 - sum)}%`}</span>
+                  {!ok && sum > 0 && (
+                    <button className="underline whitespace-nowrap" onClick={() => setEdit({ ...edit, items: toPercents(edit.items) })} data-testid="button-case-normalize">
+                      Привести к 100%
+                    </button>
+                  )}
+                </div>
+                </>
+              );
+            })()}
             <div className={`text-xs ${editRtp > 100 ? "text-red-400" : "text-muted-foreground"}`}>
               Ожидаемый возврат игроку: <b>{editRtp.toFixed(1)}%</b>{editRtp > 100 ? " — кейс убыточен для проекта" : ""}
             </div>
-            <Button className="w-full" disabled={!edit.name.trim() || !(edit.priceStars > 0) || edit.items.length === 0 || edit.items.some((i) => i.kind === "gift" && !i.collectionId) || save.isPending} onClick={() => save.mutate(edit)}>
+            <Button className="w-full" disabled={!edit.name.trim() || !(edit.priceStars > 0) || edit.items.length === 0 || edit.items.some((i) => i.kind === "gift" && !i.collectionId) || edit.items.some((i) => !(i.weight > 0)) || Math.abs(edit.items.reduce((s, i) => s + (i.weight || 0), 0) - 100) >= 0.01 || save.isPending} onClick={() => save.mutate(edit)}>
               Сохранить
             </Button>
           </div>

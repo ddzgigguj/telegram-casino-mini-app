@@ -623,7 +623,7 @@ const translations: Translations = {
   "accountChanged": { ru: "Аккаунт изменён", en: "Account changed", he: "החשבון שונה", ar: "تم تغيير الحساب" },
   "nowLoggedAs": { ru: "Теперь вы вошли как", en: "Now logged in as", he: "מחובר כעת כ", ar: "تم تسجيل الدخول كـ" },
   "returnedToAdmin": { ru: "Вернулись к админу", en: "Returned to admin", he: "חזרת למנהל", ar: "العودة للمسؤول" },
-  "returnToAdmin": { ru: "Вернуться к @Nahalist (Admin)", en: "Return to @Nahalist (Admin)", he: "חזור ל-@Nahalist (מנהל)", ar: "العودة إلى @Nahalist (المسؤول)" },
+  "returnToAdmin": { ru: "Вернуться к админу", en: "Return to admin", he: "חזור למנהל", ar: "العودة إلى المسؤول" },
   "devModeDescription": { ru: "Этот раздел виден только в режиме разработки. В Telegram будет использоваться реальный аккаунт.", en: "This section is only visible in dev mode. In Telegram, your real account will be used.", he: "סעיף זה נראה רק במצב פיתוח. בטלגרם, החשבון האמיתי שלך ישמש.", ar: "هذا القسم مرئي فقط في وضع المطور. في Telegram، سيتم استخدام حسابك الحقيقي." },
   "inviteFriendsEarn2": { ru: "Приглашай друзей и получай 250 ★ + 15% с их проигрышей", en: "Invite friends and earn 250 ★ + 15% from their losses", he: "הזמן חברים והרוויח 250 ★ + 15% מההפסדים שלהם", ar: "ادعُ الأصدقاء واربح 250 ★ + 15% من خسائرهم" },
   "friendsInvited": { ru: "Приглашено", en: "Friends Invited", he: "חברים הוזמנו", ar: "الأصدقاء المدعوون" },

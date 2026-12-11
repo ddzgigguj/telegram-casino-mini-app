@@ -21,7 +21,7 @@ interface ProfilePageProps {
 
 export function ProfilePage({ balance, onBack, onOpenAdmin, onOpenWallet }: ProfilePageProps) {
   const { user, hapticFeedback, shareGameResult, telegramUser, isTelegram, switchDevAccount } = useTelegram();
-  const isAdmin = telegramUser?.username === "Nahalist" || user?.isAdmin;
+  const isAdmin = !!user?.isAdmin;
   const { toast } = useToast();
   const { t, language } = useLanguage();
   const queryClient = useQueryClient();
@@ -195,7 +195,7 @@ export function ProfilePage({ balance, onBack, onOpenAdmin, onOpenWallet }: Prof
           )}
         </Card>
 
-        {/* Admin Panel Link - only for @nahalist */}
+        {/* Admin Panel Link - admins only */}
         {isAdmin && onOpenAdmin && (
           <Card className="border-primary/50 bg-primary/5">
             <CardContent className="pt-4">
