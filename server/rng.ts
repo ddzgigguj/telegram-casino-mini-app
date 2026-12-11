@@ -1,12 +1,12 @@
-import { randomInt, randomUUID } from "node:crypto";
+import { randomBytes, randomInt, randomUUID } from "node:crypto";
 
 // S-08: every outcome that involves money uses the OS CSPRNG instead of Math.random().
 
-const RANGE = 2 ** 48;
-
-/** Uniform float in [0, 1). Drop-in replacement for Math.random(). */
+/** Uniform float in [0, 1) with 53 random bits. Drop-in replacement for Math.random(). */
 export function secureRandom(): number {
-  return randomInt(0, RANGE) / RANGE;
+  // crypto.randomInt only accepts ranges below 2^48, so build the float from raw bytes
+  const bits = randomBytes(8).readBigUInt64BE() >> BigInt(11); // 53 bits
+  return Number(bits) / 2 ** 53;
 }
 
 /** Uniform integer in [min, max). */
