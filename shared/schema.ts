@@ -1019,9 +1019,18 @@ export type UserGift = typeof userGifts.$inferSelect;
 
 // ============ CASES ============
 
+export const caseCategories = pgTable("case_categories", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  sortOrder: integer("sort_order").notNull().default(0),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+export type CaseCategory = typeof caseCategories.$inferSelect;
+
 export const cases = pgTable("cases", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   name: text("name").notNull(),
+  categoryId: varchar("category_id"), // case_categories.id; null = no category
   priceStars: money("price_stars").notNull(),
   imageUrl: text("image_url"),
   isActive: boolean("is_active").notNull().default(true),

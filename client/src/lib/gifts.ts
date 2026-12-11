@@ -43,6 +43,7 @@ export interface CaseSummary {
   price: number;
   imageUrl: string | null;
   topDrops: Omit<CaseDrop, "chance">[];
+  category?: { id: string; name: string; sortOrder: number } | null;
 }
 
 export interface CaseDetails {

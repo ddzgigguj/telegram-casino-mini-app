@@ -38,12 +38,15 @@ interface AdminCase {
   imageUrl: string | null;
   isActive: boolean;
   sortOrder: number;
+  categoryId: string | null;
   items: AdminCaseItem[];
   rtp: number | null;
 }
 
 const COLLECTIONS_KEY = ["/api/admin/gifts/collections"];
 const CASES_KEY = ["/api/admin/cases"];
+const CATEGORIES_KEY = ["/api/admin/case-categories"];
+interface AdminCategory { id: string; name: string; sortOrder: number }
 
 function invalidateAll() {
   queryClient.invalidateQueries({ queryKey: COLLECTIONS_KEY });
@@ -304,7 +307,7 @@ function CollectionsCard() {
 }
 
 const emptyCase = (): Omit<AdminCase, "id" | "rtp"> & { id: string | null } => ({
-  id: null, name: "", priceStars: 100, imageUrl: null, isActive: true, sortOrder: 0,
+  id: null, name: "", priceStars: 100, imageUrl: null, isActive: true, sortOrder: 0, categoryId: null,
   items: [{ kind: "stars", starsAmount: 50, collectionId: null, weight: 100 }],
 });
 
@@ -320,10 +323,11 @@ function CasesCard() {
   const { data: cases = [] } = useQuery<AdminCase[]>({ queryKey: CASES_KEY });
   const { data: collections = [] } = useQuery<AdminCollection[]>({ queryKey: COLLECTIONS_KEY });
   const [edit, setEdit] = useState<ReturnType<typeof emptyCase> | null>(null);
+  const { data: categories = [] } = useQuery<AdminCategory[]>({ queryKey: CATEGORIES_KEY });
 
   const save = useMutation({
     mutationFn: async (c: ReturnType<typeof emptyCase>) => {
-      const body = { name: c.name, priceStars: c.priceStars, imageUrl: c.imageUrl || null, isActive: c.isActive, sortOrder: c.sortOrder, items: c.items };
+      const body = { name: c.name, priceStars: c.priceStars, imageUrl: c.imageUrl || null, isActive: c.isActive, sortOrder: c.sortOrder, categoryId: c.categoryId || null, items: c.items };
       return (await apiRequest(c.id ? "PUT" : "POST", c.id ? `/api/admin/cases/${c.id}` : "/api/admin/cases", body)).json();
     },
     onSuccess: () => { invalidateAll(); setEdit(null); toast({ title: "Кейс сохранён" }); },
@@ -352,7 +356,14 @@ function CasesCard() {
         <Button size="sm" onClick={() => setEdit(emptyCase())}><Plus className="w-4 h-4 mr-1" /> Новый</Button>
       </CardHeader>
       <CardContent className="space-y-2">
-        {cases.map((c) => (
+        <CategoriesEditor categories={categories} />
+        {[...categories.map((cat) => ({ id: cat.id as string | null, name: cat.name })), { id: null, name: "Без категории" }].map((group) => {
+          const list = cases.filter((c) => (c.categoryId && categories.some((x) => x.id === c.categoryId) ? c.categoryId : null) === group.id);
+          if (list.length === 0) return null;
+          return (
+            <div key={group.id ?? "none"} className="space-y-2">
+              <div className="text-[11px] uppercase tracking-wide text-primary font-semibold pt-1">{group.name}</div>
+        {list.map((c) => (
           <div key={c.id} className="flex items-center gap-2 border-b border-border pb-2">
             <div className="flex-1 min-w-0">
               <div className="text-sm font-semibold truncate">{c.name} {!c.isActive && <Badge variant="secondary">выкл</Badge>}</div>
@@ -362,6 +373,9 @@ function CasesCard() {
             <Button size="icon" variant="outline" className="h-8 w-8" onClick={() => remove.mutate(c.id)}><Trash2 className="w-4 h-4" /></Button>
           </div>
         ))}
+            </div>
+          );
+        })}
 
         {edit && (
           <div className="rounded-lg border border-primary/40 p-3 space-y-2">
@@ -375,6 +389,17 @@ function CasesCard() {
               <Input type="number" placeholder="Порядок" value={edit.sortOrder} onChange={(e) => setEdit({ ...edit, sortOrder: Number(e.target.value) })} />
             </div>
             <Input placeholder="URL картинки (необязательно)" value={edit.imageUrl ?? ""} onChange={(e) => setEdit({ ...edit, imageUrl: e.target.value })} />
+            <label className="block text-[11px] text-muted-foreground">Категория
+              <select
+                className="mt-0.5 h-9 w-full rounded-md bg-background border border-border text-sm px-2"
+                value={edit.categoryId ?? ""}
+                onChange={(e) => setEdit({ ...edit, categoryId: e.target.value || null })}
+                data-testid="select-case-category"
+              >
+                <option value="">Без категории</option>
+                {categories.map((cat) => <option key={cat.id} value={cat.id}>{cat.name}</option>)}
+              </select>
+            </label>
             <div className="flex items-center gap-2 text-sm"><Switch checked={edit.isActive} onCheckedChange={(v) => setEdit({ ...edit, isActive: v })} /> Активен</div>
 
             <div className="text-xs text-muted-foreground">Дропы: звёзды или подарки. Укажите шанс выпадения каждого в процентах, сумма должна быть 100%.</div>
@@ -458,5 +483,58 @@ function CasesCard() {
         )}
       </CardContent>
     </Card>
+  );
+}
+
+/** Named sections of the cases page; their order is the order on the page. */
+function CategoriesEditor({ categories }: { categories: AdminCategory[] }) {
+  const { toast } = useToast();
+  const [drafts, setDrafts] = useState<Record<string, { name: string; sortOrder: string }>>({});
+  const [newName, setNewName] = useState("");
+  const refresh = () => {
+    queryClient.invalidateQueries({ queryKey: CATEGORIES_KEY });
+    queryClient.invalidateQueries({ queryKey: CASES_KEY });
+    queryClient.invalidateQueries({ queryKey: ["/api/cases"] });
+  };
+  const save = useMutation({
+    mutationFn: async (c: { id?: string; name: string; sortOrder: number }) =>
+      (await apiRequest(c.id ? "PUT" : "POST", c.id ? `/api/admin/case-categories/${c.id}` : "/api/admin/case-categories", { name: c.name, sortOrder: c.sortOrder })).json(),
+    onSuccess: (_r, c) => {
+      refresh();
+      const id = c.id;
+      if (id) setDrafts((all) => { const next = { ...all }; delete next[id]; return next; }); else setNewName("");
+      toast({ title: "Категория сохранена" });
+    },
+    onError: (e) => toast({ title: "Ошибка", description: apiErrorText(e), variant: "destructive" }),
+  });
+  const remove = useMutation({
+    mutationFn: async (id: string) => (await apiRequest("DELETE", `/api/admin/case-categories/${id}`)).json(),
+    onSuccess: () => { refresh(); toast({ title: "Категория удалена", description: "Её кейсы перенесены в «Без категории»" }); },
+  });
+  return (
+    <div className="rounded-lg border border-border p-2 space-y-1.5">
+      <div className="text-xs font-semibold">Категории</div>
+      <p className="text-[10px] text-muted-foreground">Кейсы на странице группируются по категориям. Порядок — число: меньше = выше.</p>
+      {categories.map((cat) => {
+        const d = drafts[cat.id] ?? { name: cat.name, sortOrder: String(cat.sortOrder) };
+        return (
+          <div key={cat.id} className="flex items-center gap-1.5">
+            <Input className="h-8 text-xs flex-1" value={d.name} onChange={(e) => setDrafts({ ...drafts, [cat.id]: { ...d, name: e.target.value } })} />
+            <Input className="h-8 text-xs w-14" type="number" value={d.sortOrder} onChange={(e) => setDrafts({ ...drafts, [cat.id]: { ...d, sortOrder: e.target.value } })} />
+            <Button size="icon" variant="outline" className="h-8 w-8" disabled={!drafts[cat.id] || !d.name.trim() || save.isPending}
+              onClick={() => save.mutate({ id: cat.id, name: d.name.trim(), sortOrder: Number(d.sortOrder) || 0 })}><Save className="w-4 h-4" /></Button>
+            <Button size="icon" variant="outline" className="h-8 w-8"
+              onClick={() => { if (window.confirm(`Удалить категорию «${cat.name}»? Кейсы останутся без категории.`)) remove.mutate(cat.id); }}><Trash2 className="w-4 h-4" /></Button>
+          </div>
+        );
+      })}
+      <div className="flex items-center gap-1.5">
+        <Input className="h-8 text-xs flex-1" placeholder="Новая категория, например «Дешёвые»" value={newName} onChange={(e) => setNewName(e.target.value)} data-testid="input-new-category" />
+        <Button size="sm" className="h-8" disabled={!newName.trim() || save.isPending}
+          onClick={() => save.mutate({ name: newName.trim(), sortOrder: (categories.at(-1)?.sortOrder ?? 0) + 1 })} data-testid="button-add-category">
+          <Plus className="w-4 h-4" />
+        </Button>
+      </div>
+    </div>
   );
 }

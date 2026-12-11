@@ -3,7 +3,7 @@ import type { Express } from "express";
 import { z } from "zod";
 import { and, asc, eq, inArray, isNull, isNotNull, sql, desc } from "drizzle-orm";
 import {
-  giftCollections, userGifts, cases, caseItems, users, bets, settings,
+  giftCollections, userGifts, cases, caseItems, caseCategories, users, bets, settings,
   roundMoney, upgradeChance, giftImageUrl, UPGRADE_MIN_CHANCE,
   type GiftCollection, type UserGift, type User,
 } from "@shared/schema";
@@ -520,12 +520,16 @@ export function registerGiftRoutes(app: Express) {
   app.get("/api/cases", async (_req, res) => {
     try {
       const rows = await db.select().from(cases).where(eq(cases.isActive, true)).orderBy(asc(cases.sortOrder), asc(cases.priceStars));
+      const cats = new Map((await db.select().from(caseCategories)).map((c) => [c.id, c]));
       const result = [];
       for (const row of rows) {
         const loaded = await loadCase(row.id);
         if (!loaded || loaded.drops.length === 0) continue;
         result.push({
           id: row.id, name: row.name, price: row.priceStars, imageUrl: row.imageUrl,
+          category: row.categoryId && cats.has(row.categoryId)
+            ? { id: row.categoryId, name: cats.get(row.categoryId)!.name, sortOrder: cats.get(row.categoryId)!.sortOrder }
+            : null,
           topDrops: loaded.drops.slice(0, 3).map(({ weight, ...d }) => d),
         });
       }
@@ -550,36 +554,46 @@ export function registerGiftRoutes(app: Express) {
     }
   });
 
+  /** Opens 1-5 cases at once: one balance charge, every drop picked independently. */
   app.post("/api/cases/:id/open", async (req, res) => {
     try {
       const uid = userId(req);
+      const { count } = z.object({ count: z.number().int().min(1).max(5).default(1) }).parse(req.body ?? {});
       const loaded = await loadCase(req.params.id);
       if (!loaded || loaded.drops.length === 0) return res.status(404).json({ error: "Case not found" });
       const price = loaded.row.priceStars;
-      const drop = weightedPick(loaded.drops);
+      const total = roundMoney(price * count);
+      const drops = Array.from({ length: count }, () => weightedPick(loaded.drops));
+      const won = roundMoney(drops.reduce((s, d) => s + d.value, 0));
 
       const result = await db.transaction(async (tx) => {
-        let user = await storage.adjustBalance(uid, -price, "stars", "bet", `Case ${loaded.row.name}`, tx);
-        let item: UserGift | null = null;
-        if (drop.kind === "stars") {
-          user = await storage.adjustBalance(uid, drop.value, "stars", "win", `Case ${loaded.row.name}: ${drop.value} Stars`, tx);
-        } else {
-          [item] = await tx.insert(userGifts).values({
-            odejs: uid, collectionId: drop.collectionId!, source: "case", status: "available",
-          }).returning();
+        let user = await storage.adjustBalance(uid, -total, "stars", "bet", `Case ${loaded.row.name}${count > 1 ? ` x${count}` : ""}`, tx);
+        const items: (UserGift | null)[] = [];
+        for (const drop of drops) {
+          if (drop.kind === "stars") {
+            user = await storage.adjustBalance(uid, drop.value, "stars", "win", `Case ${loaded.row.name}: ${drop.value} Stars`, tx);
+            items.push(null);
+          } else {
+            const [item] = await tx.insert(userGifts).values({
+              odejs: uid, collectionId: drop.collectionId!, source: "case", status: "available",
+            }).returning();
+            items.push(item);
+          }
+          await recordBet(tx, uid, "case", price, drop.value, { caseId: loaded.row.id, dropId: drop.id, kind: drop.kind });
         }
-        await recordBet(tx, uid, "case", price, drop.value, { caseId: loaded.row.id, dropId: drop.id, kind: drop.kind });
-        return { user, item };
+        return { user, items };
       });
 
-      void afterSettlement(uid, "case", "stars", price, drop.value);
-      const { weight, ...dropView } = drop;
-      res.json({
-        drop: dropView,
-        item: result.item ? itemView(result.item, (await collectionsById([drop.collectionId!])).get(drop.collectionId!)) : null,
-        newBalance: result.user.starsBalance,
+      void afterSettlement(uid, "case", "stars", total, won);
+      const cols = await collectionsById(drops.filter((d) => d.collectionId).map((d) => d.collectionId!));
+      const results = drops.map((drop, i) => {
+        const { weight, ...dropView } = drop;
+        const item = result.items[i];
+        return { drop: dropView, item: item ? itemView(item, cols.get(drop.collectionId!)) : null };
       });
+      res.json({ results, drop: results[0].drop, item: results[0].item, newBalance: result.user.starsBalance });
     } catch (error) {
+      if (error instanceof InsufficientFundsError) return res.status(400).json({ error: "Insufficient balance" });
       sendError(res, error, "Case open error");
     }
   });
@@ -611,7 +625,8 @@ export function registerGiftRoutes(app: Express) {
         id: z.string().trim().min(1).max(64).optional(),
         name: z.string().trim().min(1).max(64),
         priceStars: z.number().min(0).max(10_000_000),
-        imageUrl: z.string().trim().url().max(500).nullable().optional(),
+        // a full URL, or a picture served by this app (regular gifts: /gift-img/...)
+        imageUrl: z.string().trim().max(500).refine((v) => /^https?:\/\//i.test(v) || /^\/[\w\-./]+$/.test(v), "Invalid image URL").nullable().optional(),
         isActive: z.boolean(),
         priceAuto: z.boolean().optional(),
       }).parse(req.body);
@@ -714,6 +729,51 @@ export function registerGiftRoutes(app: Express) {
     }
   });
 
+  // ---------- Case categories ----------
+  const categoryBody = z.object({ name: z.string().trim().min(1).max(60), sortOrder: z.number().int().min(-1000).max(1000).default(0) });
+
+  app.get("/api/admin/case-categories", async (_req, res) => {
+    try {
+      res.json(await db.select().from(caseCategories).orderBy(asc(caseCategories.sortOrder), asc(caseCategories.createdAt)));
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
+  app.post("/api/admin/case-categories", async (req, res) => {
+    try {
+      const data = categoryBody.parse(req.body);
+      const [row] = await db.insert(caseCategories).values(data).returning();
+      res.json(row);
+    } catch (error) {
+      sendError(res, error, "Category save error");
+    }
+  });
+
+  app.put("/api/admin/case-categories/:id", async (req, res) => {
+    try {
+      const data = categoryBody.parse(req.body);
+      const [row] = await db.update(caseCategories).set(data).where(eq(caseCategories.id, req.params.id)).returning();
+      if (!row) return res.status(404).json({ error: "Category not found" });
+      res.json(row);
+    } catch (error) {
+      sendError(res, error, "Category save error");
+    }
+  });
+
+  /** Deleting a category keeps its cases; they move to "no category". */
+  app.delete("/api/admin/case-categories/:id", async (req, res) => {
+    try {
+      await db.transaction(async (tx) => {
+        await tx.update(cases).set({ categoryId: null }).where(eq(cases.categoryId, req.params.id));
+        await tx.delete(caseCategories).where(eq(caseCategories.id, req.params.id));
+      });
+      res.json({ success: true });
+    } catch (error) {
+      sendError(res, error, "Category delete error");
+    }
+  });
+
   app.get("/api/admin/cases", async (_req, res) => {
     try {
       const rows = await db.select().from(cases).orderBy(asc(cases.sortOrder), asc(cases.priceStars));
@@ -735,6 +795,7 @@ export function registerGiftRoutes(app: Express) {
     imageUrl: z.string().trim().url().max(500).nullable().optional(),
     isActive: z.boolean().default(true),
     sortOrder: z.number().int().default(0),
+    categoryId: z.string().max(64).nullable().optional(),
     items: z.array(z.object({
       kind: z.enum(["stars", "gift"]),
       starsAmount: z.number().positive().max(10_000_000).nullable().optional(),
@@ -750,7 +811,7 @@ export function registerGiftRoutes(app: Express) {
       if (item.kind === "gift" && !item.collectionId) throw new ConflictError("A gift drop needs a collection");
     }
     return db.transaction(async (tx) => {
-      const values = { name: data.name, priceStars: roundMoney(data.priceStars), imageUrl: data.imageUrl ?? null, isActive: data.isActive, sortOrder: data.sortOrder };
+      const values = { name: data.name, priceStars: roundMoney(data.priceStars), imageUrl: data.imageUrl ?? null, isActive: data.isActive, sortOrder: data.sortOrder, categoryId: data.categoryId || null };
       const [row] = id
         ? await tx.update(cases).set(values).where(eq(cases.id, id)).returning()
         : await tx.insert(cases).values(values).returning();

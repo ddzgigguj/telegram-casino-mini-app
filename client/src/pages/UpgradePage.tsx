@@ -11,6 +11,8 @@ import { useToast } from "@/hooks/use-toast";
 import { formatStars } from "@/lib/stars";
 import { useInventory, useGiftCollections, refreshWallet, apiErrorText, type InventoryItem, type GiftCollectionView } from "@/lib/gifts";
 import { GiftImage, Stars, StarIcon } from "@/components/shell/StarIcon";
+import { QuickSpinButton } from "@/components/gs/QuickSpinButton";
+import { useQuickSpin } from "@/lib/quickSpin";
 
 interface UpgradeResult {
   win: boolean;
@@ -37,6 +39,7 @@ export function UpgradePage({ onOpenWallet }: { onOpenWallet: () => void }) {
   const [targetId, setTargetId] = useState<string | null>(null);
   const [spinning, setSpinning] = useState(false);
   const [result, setResult] = useState<UpgradeResult | null>(null);
+  const [quick, setQuick] = useQuickSpin();
   const balance = user?.starsBalance ?? 0;
 
   const usable = inventory.filter((i) => i.status === "available" && i.priced);
@@ -77,9 +80,9 @@ export function UpgradePage({ onOpenWallet }: { onOpenWallet: () => void }) {
       sfx.launch();
       // The pointer stops exactly at the server roll: inside the gold arc means a win
       const base = Math.ceil(lastRotation.current / 360) * 360;
-      const to = base + 360 * 5 + data.roll * 360;
+      const to = base + 360 * (quick ? 2 : 5) + data.roll * 360;
       lastRotation.current = to;
-      await animate(rotation, to, { duration: 4, ease: [0.12, 0.8, 0.18, 1] });
+      await animate(rotation, to, { duration: quick ? 1.1 : 4, ease: [0.12, 0.8, 0.18, 1] });
       hapticFeedback(data.win ? "heavy" : "rigid");
       if (data.win) sfx.bigWin(); else sfx.explosion();
       setSpinning(false);
@@ -225,15 +228,18 @@ export function UpgradePage({ onOpenWallet }: { onOpenWallet: () => void }) {
           })}
         </div>
 
-        <button
-          onClick={start}
-          disabled={!canUpgrade}
-          className="relative gs-cta mt-3"
-          data-testid="button-upgrade"
-        >
-          <Sparkles className="w-5 h-5" />
-          {spinning ? "Улучшаем..." : "Улучшить"}
-        </button>
+        <div className="relative flex gap-2 mt-3">
+          <button
+            onClick={start}
+            disabled={!canUpgrade}
+            className="gs-cta"
+            data-testid="button-upgrade"
+          >
+            <Sparkles className="w-5 h-5" />
+            {spinning ? "Улучшаем..." : "Улучшить"}
+          </button>
+          <QuickSpinButton quick={quick} onChange={setQuick} disabled={spinning} />
+        </div>
         <p className="relative text-[10px] text-muted-foreground text-center mt-2">
           Шанс = ставка ÷ цена цели × {(1 - UPGRADE_HOUSE_EDGE).toFixed(2)}. Результат определяет сервер; стрелка останавливается на выпавшем числе.
         </p>
