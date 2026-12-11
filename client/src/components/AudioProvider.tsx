@@ -1,3 +1,4 @@
+import { configureSfx } from "@/lib/sfx";
 import { createContext, useContext, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
 type GameType = "crash" | "mines" | "dice" | "slots" | "scissors" | "turtle" | "blackjack" | "lobby" | "poker" | "aviamasters" | "luxe" | "egypt" | "minedrop";
@@ -142,6 +143,9 @@ export function AudioProvider({ children }: { children: ReactNode }) {
       }
     };
   }, [currentGame, settings.musicEnabled, settings.musicVolume]);
+
+  // Synthesized effects (lib/sfx) follow the same sound switch and volume
+  useEffect(() => { configureSfx(settings.soundEnabled, settings.soundVolume); }, [settings.soundEnabled, settings.soundVolume]);
 
   const playSound = useCallback(
     (soundName: keyof typeof SOUND_EFFECTS) => {

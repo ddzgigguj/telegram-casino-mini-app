@@ -1,17 +1,17 @@
 import { USER_QUERY_KEY } from "@/lib/auth";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { motion, AnimatePresence } from "framer-motion";
+import { Minus, Plus } from "lucide-react";
 import { GameHeader } from "@/components/GameHeader";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { useTelegram } from "@/components/TelegramProvider";
-// Games always use USD - Stars are only for conversion
 import { starsGameConfig, formatStars } from "@/lib/stars";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useAudio } from "@/components/AudioProvider";
-import { useLanguage } from "@/components/LanguageProvider";
+import { sfx, startEngine } from "@/lib/sfx";
+import { apiErrorText } from "@/lib/gifts";
 
 interface CrashGameProps {
   balance: number;
@@ -21,15 +21,20 @@ interface CrashGameProps {
 
 type GamePhase = "betting" | "preparing" | "running" | "crashed";
 
-const BETTING_TIME = 5000;
-const PREPARING_TIME = 3000;
-const CRASH_DISPLAY_TIME = 2000;
+const BETTING_TIME = 7000;
+const PREPARING_TIME = 1500;
+const CRASH_DISPLAY_TIME = 2600;
 const STATUS_POLL_MS = 300;
+const CHIPS = [50, 100, 500, 1000];
 
 // Same curve the server uses: multiplier(t) = e^(0.1 * t_seconds)
 function multiplierAt(elapsedMs: number) {
-  return Math.floor(Math.exp(0.1 * Math.max(0, elapsedMs) / 1000) * 100) / 100;
+  return Math.floor(Math.exp((0.1 * Math.max(0, elapsedMs)) / 1000) * 100) / 100;
 }
+const fmtX = (m: number) => m.toFixed(2).replace(".", ",") + "×";
+
+interface Star { x: number; y: number; size: number; tw: number }
+interface Particle { x: number; y: number; vx: number; vy: number; life: number; max: number; size: number; color: string }
 
 export function CrashGame({ balance, onBalanceChange, onBack }: CrashGameProps) {
   const gameConfig = starsGameConfig("crash");
@@ -37,83 +42,74 @@ export function CrashGame({ balance, onBalanceChange, onBack }: CrashGameProps) 
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const { setCurrentGame } = useAudio();
-  const { t } = useLanguage();
 
   const [phase, setPhase] = useState<GamePhase>("betting");
   const [multiplier, setMultiplier] = useState(1.0);
   const [phaseTimeLeft, setPhaseTimeLeft] = useState(BETTING_TIME);
 
-  const [betAmount, setBetAmount] = useState(50);
-  const [lastBetAmount, setLastBetAmount] = useState(50);
+  const [betAmount, setBetAmount] = useState(100);
+  const [lastBetAmount, setLastBetAmount] = useState(100);
   const [hasBet, setHasBet] = useState(false);
+  const [queued, setQueued] = useState(false);
   const [hasCashedOut, setHasCashedOut] = useState(false);
   const [cashOutMultiplier, setCashOutMultiplier] = useState(0);
   const [cashOutPayout, setCashOutPayout] = useState(0);
-
-  const [autoBet, setAutoBet] = useState(false);
   const [autoCashout, setAutoCashout] = useState(false);
   const [autoCashoutAt, setAutoCashoutAt] = useState(2.0);
-
-  // C-04: only real results of this player's rounds (no invented history)
+  const [parachute, setParachute] = useState<{ x: number; y: number; amount: number; id: number } | null>(null);
   const [history, setHistory] = useState<number[]>([]);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
   const animationRef = useRef<number | null>(null);
   const startTimeRef = useRef<number>(0);
-  const starsRef = useRef<{ x: number; y: number; size: number; speed: number }[]>([]);
-  /** Known crash point: only for rounds without a bet (visual) or after the server revealed it. */
+  const starsRef = useRef<Star[]>([]);
+  const particlesRef = useRef<Particle[]>([]);
+  const rocketPosRef = useRef({ x: 0, y: 0, angle: 0 });
   const crashPointRef = useRef<number>(0);
   const gameIdRef = useRef<string | null>(null);
   const hasBetRef = useRef(false);
+  const queuedRef = useRef(false);
   const hasCashedOutRef = useRef(false);
   const cashingOutRef = useRef(false);
-  const lastBetAmountRef = useRef(1);
+  const lastBetAmountRef = useRef(100);
   const phaseRef = useRef<GamePhase>("betting");
-  const balanceRef = useRef(balance);
-  const autoBetRef = useRef(autoBet);
+  const multRef = useRef(1);
+  const crashAtRef = useRef(0);
   const autoCashoutRef = useRef(autoCashout);
   const autoCashoutAtRef = useRef(autoCashoutAt);
+  const engineStopRef = useRef<(() => void) | null>(null);
 
   const phaseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const countdownIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => { hasBetRef.current = hasBet; }, [hasBet]);
+  useEffect(() => { queuedRef.current = queued; }, [queued]);
   useEffect(() => { hasCashedOutRef.current = hasCashedOut; }, [hasCashedOut]);
-  useEffect(() => { lastBetAmountRef.current = lastBetAmount; }, [lastBetAmount]);
   useEffect(() => { phaseRef.current = phase; }, [phase]);
-  useEffect(() => { balanceRef.current = balance; }, [balance]);
-  useEffect(() => { autoBetRef.current = autoBet; }, [autoBet]);
+  useEffect(() => { multRef.current = multiplier; }, [multiplier]);
   useEffect(() => { autoCashoutRef.current = autoCashout; }, [autoCashout]);
   useEffect(() => { autoCashoutAtRef.current = autoCashoutAt; }, [autoCashoutAt]);
 
   useEffect(() => {
     setCurrentGame("crash");
+    starsRef.current = Array.from({ length: 140 }, () => ({ x: Math.random(), y: Math.random(), size: Math.random() * 1.6 + 0.3, tw: Math.random() * Math.PI * 2 }));
+    return () => { engineStopRef.current?.(); setCurrentGame("lobby"); };
   }, [setCurrentGame]);
 
-  useEffect(() => {
-    starsRef.current = Array.from({ length: 100 }, () => ({
-      x: Math.random(),
-      y: Math.random(),
-      size: Math.random() * 2 + 0.5,
-      speed: Math.random() * 2 + 1,
-    }));
-  }, []);
+  const stopEngine = () => { engineStopRef.current?.(); engineStopRef.current = null; };
 
   const stopPolling = useCallback(() => {
-    if (pollRef.current) {
-      clearInterval(pollRef.current);
-      pollRef.current = null;
-    }
+    if (pollRef.current) clearInterval(pollRef.current);
+    pollRef.current = null;
   }, []);
 
   const clearAllTimers = useCallback(() => {
     if (phaseTimerRef.current) clearTimeout(phaseTimerRef.current);
     if (countdownIntervalRef.current) clearInterval(countdownIntervalRef.current);
-    if (animationRef.current) cancelAnimationFrame(animationRef.current);
     phaseTimerRef.current = null;
     countdownIntervalRef.current = null;
-    animationRef.current = null;
     stopPolling();
   }, [stopPolling]);
 
@@ -122,31 +118,50 @@ export function CrashGame({ balance, onBalanceChange, onBack }: CrashGameProps) 
     queryClient.invalidateQueries({ queryKey: USER_QUERY_KEY });
   }, [onBalanceChange, queryClient]);
 
-  // Function refs break the circular dependencies between the phase functions
   const startBettingPhaseRef = useRef<() => void>(() => {});
   const handleCrashRef = useRef<(point: number) => void>(() => {});
+
+  const explode = () => {
+    const { x, y } = rocketPosRef.current;
+    const colors = ["#fff7c2", "#ffd54f", "#ff9800", "#ff5722", "#9e9e9e"];
+    for (let i = 0; i < 90; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const s = 1 + Math.random() * 6;
+      particlesRef.current.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 0, max: 40 + Math.random() * 40, size: 2 + Math.random() * 5, color: colors[i % colors.length] });
+    }
+  };
+
+  const markCashedOut = useCallback((mult: number, payout: number, crashPoint: number | undefined, newBalance?: number) => {
+    setHasCashedOut(true);
+    hasCashedOutRef.current = true;
+    setCashOutMultiplier(mult);
+    setCashOutPayout(payout);
+    if (crashPoint) crashPointRef.current = crashPoint;
+    gameIdRef.current = null;
+    stopPolling();
+    refreshUser(newBalance);
+    const { x, y } = rocketPosRef.current;
+    setParachute({ x, y, amount: payout, id: Date.now() });
+    sfx.cashout();
+    hapticFeedback("heavy");
+  }, [hapticFeedback, refreshUser, stopPolling]);
 
   const handleCrash = useCallback((finalCrashPoint: number) => {
     if (phaseRef.current === "crashed") return;
     clearAllTimers();
+    stopEngine();
     phaseRef.current = "crashed";
     setPhase("crashed");
     setMultiplier(finalCrashPoint);
+    crashAtRef.current = Date.now();
+    explode();
+    sfx.explosion();
     hapticFeedback("heavy");
-
-    if (gameIdRef.current) {
-      setHistory((prev) => [finalCrashPoint, ...prev.slice(0, 7)]);
-      refreshUser();
-    }
+    if (hasBetRef.current && !hasCashedOutRef.current) setTimeout(() => sfx.lose(), 400);
+    setHistory((prev) => [finalCrashPoint, ...prev.slice(0, 19)]);
+    if (gameIdRef.current) refreshUser();
     gameIdRef.current = null;
-
-    phaseTimerRef.current = setTimeout(() => {
-      startBettingPhaseRef.current();
-      if (autoBetRef.current && lastBetAmountRef.current <= balanceRef.current) {
-        setHasBet(true);
-        hasBetRef.current = true;
-      }
-    }, CRASH_DISPLAY_TIME);
+    phaseTimerRef.current = setTimeout(() => startBettingPhaseRef.current(), CRASH_DISPLAY_TIME);
   }, [clearAllTimers, hapticFeedback, refreshUser]);
   handleCrashRef.current = handleCrash;
 
@@ -157,31 +172,34 @@ export function CrashGame({ balance, onBalanceChange, onBack }: CrashGameProps) 
       const res = await fetch(`/api/games/crash/${gameId}/status`);
       if (!res.ok) return;
       const data = await res.json();
-      if (data.crashed && typeof data.crashPoint === "number") {
+      if (data.cashedOut && !hasCashedOutRef.current) {
+        markCashedOut(Number(data.cashoutAt ?? data.multiplier), Number(data.payout ?? 0), data.crashPoint, data.newBalance);
+      } else if (data.crashed && typeof data.crashPoint === "number") {
         handleCrashRef.current(data.crashPoint);
       }
     } catch {
       /* network hiccup: the next poll retries */
     }
-  }, []);
+  }, [markCashedOut]);
 
   const startRunningPhase = useCallback(async () => {
     clearAllTimers();
     crashPointRef.current = 0;
     gameIdRef.current = null;
+    setParachute(null);
 
     if (hasBetRef.current) {
       try {
-        // G-01: the round (and its crash point) is created and kept on the server
         const res = await apiRequest("POST", "/api/games/crash/start", {
           amount: lastBetAmountRef.current,
           currency: "stars",
+          ...(autoCashoutRef.current ? { autoCashout: autoCashoutAtRef.current } : {}),
         });
         const data = await res.json();
         gameIdRef.current = data.gameId;
         refreshUser(data.newBalance);
-      } catch (error: any) {
-        toast({ title: t("error"), description: error?.message || t("failedToBet"), variant: "destructive" });
+      } catch (error) {
+        toast({ title: "Ставка не принята", description: apiErrorText(error), variant: "destructive" });
         setHasBet(false);
         hasBetRef.current = false;
       }
@@ -189,7 +207,7 @@ export function CrashGame({ balance, onBalanceChange, onBack }: CrashGameProps) 
 
     if (!gameIdRef.current) {
       // No money involved: a purely visual round
-      crashPointRef.current = 1 + Math.random() * 4;
+      crashPointRef.current = Math.max(1.01, Math.floor((0.97 / (1 - Math.random())) * 100) / 100);
     } else {
       pollRef.current = setInterval(pollStatus, STATUS_POLL_MS);
     }
@@ -197,443 +215,436 @@ export function CrashGame({ balance, onBalanceChange, onBack }: CrashGameProps) 
     startTimeRef.current = Date.now();
     phaseRef.current = "running";
     setPhase("running");
-  }, [clearAllTimers, pollStatus, refreshUser, toast, t]);
+    sfx.launch();
+    engineStopRef.current = startEngine();
+  }, [clearAllTimers, pollStatus, refreshUser, toast]);
 
   const startPreparingPhase = useCallback(() => {
     clearAllTimers();
     setPhase("preparing");
-    setPhaseTimeLeft(PREPARING_TIME);
-    let timeLeft = PREPARING_TIME;
-    countdownIntervalRef.current = setInterval(() => {
-      timeLeft -= 100;
-      setPhaseTimeLeft(Math.max(0, timeLeft));
-    }, 100);
+    phaseRef.current = "preparing";
     phaseTimerRef.current = setTimeout(() => { void startRunningPhase(); }, PREPARING_TIME);
   }, [clearAllTimers, startRunningPhase]);
 
   const startBettingPhase = useCallback(() => {
     clearAllTimers();
     setPhase("betting");
+    phaseRef.current = "betting";
     setMultiplier(1.0);
     setHasCashedOut(false);
     hasCashedOutRef.current = false;
     cashingOutRef.current = false;
     setCashOutMultiplier(0);
     setCashOutPayout(0);
-    setHasBet(false);
-    hasBetRef.current = false;
-    setPhaseTimeLeft(BETTING_TIME);
+    setParachute(null);
     crashPointRef.current = 0;
     gameIdRef.current = null;
+    particlesRef.current = [];
 
+    // A bet made during the previous round goes into this one
+    const carry = queuedRef.current;
+    setQueued(false);
+    queuedRef.current = false;
+    setHasBet(carry);
+    hasBetRef.current = carry;
+
+    setPhaseTimeLeft(BETTING_TIME);
     let timeLeft = BETTING_TIME;
+    let lastSecond = Math.ceil(timeLeft / 1000);
     countdownIntervalRef.current = setInterval(() => {
       timeLeft -= 100;
       setPhaseTimeLeft(Math.max(0, timeLeft));
+      const sec = Math.ceil(timeLeft / 1000);
+      if (sec !== lastSecond) { lastSecond = sec; if (sec <= 3 && sec > 0) sfx.tick(); }
     }, 100);
     phaseTimerRef.current = setTimeout(startPreparingPhase, BETTING_TIME);
   }, [clearAllTimers, startPreparingPhase]);
   startBettingPhaseRef.current = startBettingPhase;
 
-  // The bet is reserved for the next launch; the server debits it when the round starts.
-  const placeBet = useCallback((amount: number) => {
-    if (phaseRef.current !== "betting") return;
-    if (amount > balance) {
-      toast({ title: t("insufficientFunds"), variant: "destructive" });
-      return;
+  const validAmount = (amount: number) => {
+    if (amount > balance) { toast({ title: "Недостаточно звёзд", variant: "destructive" }); return false; }
+    if (amount < gameConfig.minBet || amount > gameConfig.maxBet) {
+      toast({ title: `Ставка от ${formatStars(gameConfig.minBet)} до ${formatStars(gameConfig.maxBet)} ★`, variant: "destructive" });
+      return false;
     }
-    if (amount < gameConfig.minBet || amount > gameConfig.maxBet) return;
-    setLastBetAmount(amount);
-    lastBetAmountRef.current = amount;
-    setHasBet(true);
-    hasBetRef.current = true;
+    return true;
+  };
+
+  const placeBet = () => {
+    if (!validAmount(betAmount)) return;
+    setLastBetAmount(betAmount);
+    lastBetAmountRef.current = betAmount;
+    sfx.chips();
     hapticFeedback("medium");
-  }, [balance, gameConfig.minBet, gameConfig.maxBet, hapticFeedback, toast, t]);
+    if (phaseRef.current === "betting") {
+      setHasBet(true);
+      hasBetRef.current = true;
+    } else {
+      setQueued(true);
+      queuedRef.current = true;
+    }
+  };
+
+  const cancelBet = () => {
+    sfx.click();
+    if (phaseRef.current === "betting") { setHasBet(false); hasBetRef.current = false; }
+    setQueued(false);
+    queuedRef.current = false;
+  };
 
   const cashOut = useCallback(async () => {
     const gameId = gameIdRef.current;
     if (phaseRef.current !== "running" || !gameId || hasCashedOutRef.current || cashingOutRef.current) return;
     cashingOutRef.current = true;
-    hapticFeedback("heavy");
     try {
-      // The server decides the multiplier from its own clock.
       const res = await apiRequest("POST", "/api/games/crash/cashout", { gameId });
       const data = await res.json();
-      if (data.success) {
-        setHasCashedOut(true);
-        hasCashedOutRef.current = true;
-        stopPolling();
-        setCashOutMultiplier(data.multiplier);
-        setCashOutPayout(data.payout);
-        crashPointRef.current = data.crashPoint;
-        setHistory((prev) => [data.crashPoint, ...prev.slice(0, 7)]);
-        gameIdRef.current = null;
-        refreshUser(data.newBalance);
-        toast({
-          title: t("cashedOut"),
-          description: `+${formatStars(Number(data.payout))} ★ (${Number(data.multiplier).toFixed(2)}x)`,
-        });
-      } else if (data.crashed) {
-        handleCrashRef.current(data.crashPoint);
-      }
-    } catch (error: any) {
-      toast({ title: t("error"), description: error?.message, variant: "destructive" });
+      if (data.success) markCashedOut(Number(data.multiplier), Number(data.payout), data.crashPoint, data.newBalance);
+      else if (data.crashed) handleCrashRef.current(data.crashPoint);
+    } catch (error) {
+      toast({ title: "Ошибка", description: apiErrorText(error), variant: "destructive" });
     } finally {
       cashingOutRef.current = false;
     }
-  }, [hapticFeedback, refreshUser, stopPolling, toast, t]);
-  const cashOutRef = useRef(cashOut);
-  cashOutRef.current = cashOut;
+  }, [markCashedOut, toast]);
 
-  // Animation loop: reads everything through refs, so it is not restarted on every render
+  // Multiplier clock
   useEffect(() => {
     if (phase !== "running") return;
-    const runGame = () => {
+    let raf = 0;
+    const loop = () => {
       const current = multiplierAt(Date.now() - startTimeRef.current);
       setMultiplier(current);
-
-      if (
-        autoCashoutRef.current && gameIdRef.current && !hasCashedOutRef.current &&
-        current >= autoCashoutAtRef.current
-      ) {
-        void cashOutRef.current();
-      }
-
       if (crashPointRef.current > 0 && current >= crashPointRef.current) {
         handleCrashRef.current(crashPointRef.current);
         return;
       }
-      animationRef.current = requestAnimationFrame(runGame);
+      raf = requestAnimationFrame(loop);
     };
-    animationRef.current = requestAnimationFrame(runGame);
-    return () => {
-      if (animationRef.current) cancelAnimationFrame(animationRef.current);
-      animationRef.current = null;
-    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
   }, [phase]);
 
   useEffect(() => {
     startBettingPhaseRef.current();
-    return () => clearAllTimers();
+    return () => { clearAllTimers(); stopEngine(); };
   }, [clearAllTimers]);
 
-  // Canvas drawing
-  const getBackgroundGradient = useCallback((mult: number, crashed: boolean) => {
-    if (crashed) return ["#1a0000", "#330000", "#4d0000"];
-    if (mult < 1.5) return ["#0a0a1a", "#0f0f2e", "#141452"];
-    if (mult < 2) return ["#0f0f2e", "#1a1a5c", "#252580"];
-    if (mult < 3) return ["#1a1a5c", "#252580", "#3535a8"];
-    if (mult < 5) return ["#252580", "#3535a8", "#4545d0"];
-    if (mult < 10) return ["#3535a8", "#4545d0", "#6060ff"];
-    return ["#4545d0", "#6060ff", "#8080ff"];
-  }, []);
+  // Scene drawing (stars, trail, rocket, flame, explosion)
+  useEffect(() => {
+    const draw = () => {
+      const canvas = canvasRef.current;
+      const ctx = canvas?.getContext("2d");
+      if (!canvas || !ctx) { animationRef.current = requestAnimationFrame(draw); return; }
+      const rect = canvas.getBoundingClientRect();
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      if (canvas.width !== Math.round(rect.width * dpr)) { canvas.width = Math.round(rect.width * dpr); canvas.height = Math.round(rect.height * dpr); }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const w = rect.width, h = rect.height;
+      const ph = phaseRef.current;
+      const m = multRef.current;
+      const now = Date.now();
 
-  const drawGame = useCallback(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
+      const g = ctx.createLinearGradient(0, 0, 0, h);
+      g.addColorStop(0, "#05061a");
+      g.addColorStop(0.6, "#0d1240");
+      g.addColorStop(1, ph === "crashed" ? "#3a0d1a" : "#1b1f6b");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
 
-    const rect = canvas.getBoundingClientRect();
-    canvas.width = rect.width * 2;
-    canvas.height = rect.height * 2;
-    ctx.scale(2, 2);
-
-    const width = rect.width;
-    const height = rect.height;
-    const isCrashed = phase === "crashed";
-    const colors = getBackgroundGradient(multiplier, isCrashed);
-    const gradient = ctx.createLinearGradient(0, height, 0, 0);
-    gradient.addColorStop(0, colors[0]);
-    gradient.addColorStop(0.5, colors[1]);
-    gradient.addColorStop(1, colors[2]);
-    ctx.fillStyle = gradient;
-    ctx.fillRect(0, 0, width, height);
-
-    // Stars
-    const starSpeed = phase === "running" ? multiplier * 0.5 : 0.1;
-    ctx.fillStyle = "rgba(255, 255, 255, 0.8)";
-    starsRef.current.forEach(star => {
-      if (phase === "running") {
-        star.y += star.speed * starSpeed * 0.01;
-        if (star.y > 1) star.y = 0;
+      // stars drift down-left while flying
+      const speed = ph === "running" ? 0.0006 * Math.min(6, m) : 0.00005;
+      for (const s of starsRef.current) {
+        s.x -= speed * s.size;
+        s.y += speed * s.size * 0.8;
+        if (s.x < 0) s.x += 1;
+        if (s.y > 1) s.y -= 1;
+        const a = 0.45 + 0.55 * Math.abs(Math.sin(now / 700 + s.tw));
+        ctx.fillStyle = `rgba(255,255,255,${a})`;
+        ctx.fillRect(s.x * w, s.y * h, s.size, s.size);
       }
-      ctx.beginPath();
-      ctx.arc(star.x * width, star.y * height, star.size, 0, Math.PI * 2);
-      ctx.fill();
-    });
 
-    // Rocket and trail
-    if (phase === "running" || phase === "crashed") {
-      const rocketX = width / 2;
-      const baseY = height * 0.7;
-      const rocketY = Math.max(height * 0.2, baseY - (multiplier - 1) * 30);
-      
-      ctx.save();
-      ctx.translate(rocketX, rocketY);
-      
-      if (isCrashed) ctx.rotate(Math.PI / 4);
-
-      ctx.fillStyle = isCrashed ? "#ff4444" : "#ffffff";
-      ctx.beginPath();
-      ctx.moveTo(0, -30);
-      ctx.lineTo(-12, 15);
-      ctx.lineTo(-8, 15);
-      ctx.lineTo(-8, 25);
-      ctx.lineTo(8, 25);
-      ctx.lineTo(8, 15);
-      ctx.lineTo(12, 15);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.fillStyle = "#10b981";
-      ctx.beginPath();
-      ctx.arc(0, 0, 6, 0, Math.PI * 2);
-      ctx.fill();
-
-      if (!isCrashed) {
-        const flameHeight = 15 + Math.sin(Date.now() / 50) * 5 + multiplier * 2;
-        const flameGradient = ctx.createLinearGradient(0, 25, 0, 25 + flameHeight);
-        flameGradient.addColorStop(0, "#ff6b00");
-        flameGradient.addColorStop(0.5, "#ff9500");
-        flameGradient.addColorStop(1, "rgba(255, 150, 0, 0)");
-        ctx.fillStyle = flameGradient;
+      if (ph === "running" || ph === "crashed") {
+        const pad = 26;
+        const t = ph === "running" ? (now - startTimeRef.current) / 1000 : Math.log(Math.max(1, m)) / 0.1;
+        const tMax = Math.max(8, t * 1.15);
+        const mMax = Math.max(2, m * 1.25);
+        const pt = (tt: number) => {
+          const mm = Math.exp(0.1 * tt);
+          return { x: pad + (tt / tMax) * (w - pad * 2.6), y: h - pad - ((mm - 1) / (mMax - 1)) * (h - pad * 3) };
+        };
+        // trail with glow and fill
+        const steps = 60;
+        const path = Array.from({ length: steps + 1 }, (_, i) => pt((t * i) / steps));
+        const fill = ctx.createLinearGradient(0, h, 0, 0);
+        fill.addColorStop(0, "rgba(255,120,60,0)");
+        fill.addColorStop(1, ph === "crashed" ? "rgba(255,60,60,.25)" : "rgba(255,170,60,.28)");
         ctx.beginPath();
-        ctx.moveTo(-6, 25);
-        ctx.quadraticCurveTo(-3, 25 + flameHeight * 0.7, 0, 25 + flameHeight);
-        ctx.quadraticCurveTo(3, 25 + flameHeight * 0.7, 6, 25);
+        ctx.moveTo(path[0].x, h - pad);
+        path.forEach((p) => ctx.lineTo(p.x, p.y));
+        ctx.lineTo(path[path.length - 1].x, h - pad);
         ctx.closePath();
+        ctx.fillStyle = fill;
         ctx.fill();
-      } else {
-        for (let i = 0; i < 8; i++) {
-          const angle = (i / 8) * Math.PI * 2 + Date.now() / 200;
-          const dist = 20 + Math.sin(Date.now() / 100 + i) * 10;
-          ctx.fillStyle = `rgba(255, ${50 + i * 20}, 0, 0.8)`;
-          ctx.beginPath();
-          ctx.arc(Math.cos(angle) * dist, Math.sin(angle) * dist, 5, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-      
-      ctx.restore();
-
-      // Trail line
-      const points: [number, number][] = [];
-      const elapsed = (Date.now() - startTimeRef.current) / 1000;
-      const maxTime = Math.min(elapsed, 10);
-      
-      for (let t = 0; t <= maxTime; t += 0.05) {
-        const m = Math.pow(Math.E, t * 0.1);
-        const x = 20 + (t / 10) * (width - 40);
-        const y = height - 30 - ((m - 1) / 5) * (height - 60);
-        points.push([x, Math.max(30, y)]);
-      }
-
-      if (points.length > 1) {
-        ctx.strokeStyle = isCrashed ? "#ef4444" : "#10b981";
-        ctx.lineWidth = 3;
-        ctx.lineCap = "round";
-        ctx.lineJoin = "round";
-        ctx.shadowColor = isCrashed ? "#ef4444" : "#10b981";
-        ctx.shadowBlur = 10;
         ctx.beginPath();
-        points.forEach(([x, y], i) => {
-          if (i === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
-        });
+        path.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+        ctx.strokeStyle = ph === "crashed" ? "#ff5a5a" : "#ffb347";
+        ctx.lineWidth = 4;
+        ctx.shadowColor = ctx.strokeStyle;
+        ctx.shadowBlur = 14;
         ctx.stroke();
         ctx.shadowBlur = 0;
 
-        const lastPoint = points[points.length - 1];
-        ctx.fillStyle = isCrashed ? "#ef4444" : "#10b981";
+        const end = path[path.length - 1];
+        const prev = path[Math.max(0, path.length - 4)];
+        const angle = Math.atan2(end.y - prev.y, end.x - prev.x);
+        rocketPosRef.current = { x: end.x, y: end.y, angle };
+
+        if (ph === "running") {
+          // exhaust particles
+          for (let i = 0; i < 3; i++) {
+            particlesRef.current.push({
+              x: end.x - Math.cos(angle) * 22, y: end.y - Math.sin(angle) * 22,
+              vx: -Math.cos(angle) * (1 + Math.random() * 2) + (Math.random() - 0.5), vy: -Math.sin(angle) * (1 + Math.random() * 2) + (Math.random() - 0.5),
+              life: 0, max: 18 + Math.random() * 14, size: 3 + Math.random() * 4, color: Math.random() < 0.5 ? "#ffd54f" : "#ff7043",
+            });
+          }
+          drawRocket(ctx, end.x, end.y, angle, now);
+        }
+      }
+
+      // particles
+      const ps = particlesRef.current;
+      for (let i = ps.length - 1; i >= 0; i--) {
+        const p = ps[i];
+        p.x += p.vx; p.y += p.vy; p.vy += 0.04; p.vx *= 0.98; p.life++;
+        if (p.life > p.max) { ps.splice(i, 1); continue; }
+        ctx.globalAlpha = 1 - p.life / p.max;
+        ctx.fillStyle = p.color;
         ctx.beginPath();
-        ctx.arc(lastPoint[0], lastPoint[1], 6, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, p.size * (1 - p.life / p.max / 2), 0, Math.PI * 2);
         ctx.fill();
       }
-    }
-  }, [phase, multiplier, getBackgroundGradient]);
+      ctx.globalAlpha = 1;
 
-  useEffect(() => {
-    drawGame();
-    const interval = setInterval(drawGame, 50);
-    return () => clearInterval(interval);
-  }, [drawGame]);
+      // shockwave after the crash
+      if (ph === "crashed") {
+        const k = (now - crashAtRef.current) / 600;
+        if (k < 1) {
+          const { x, y } = rocketPosRef.current;
+          ctx.strokeStyle = `rgba(255,220,150,${1 - k})`;
+          ctx.lineWidth = 6 * (1 - k);
+          ctx.beginPath();
+          ctx.arc(x, y, 10 + k * 90, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+      animationRef.current = requestAnimationFrame(draw);
+    };
+    animationRef.current = requestAnimationFrame(draw);
+    return () => { if (animationRef.current) cancelAnimationFrame(animationRef.current); };
+  }, []);
 
-  const quickBetAmounts = [0.5, 1, 2, 5, 10];
+  const inRound = phase === "running" && hasBet && !hasCashedOut && !!gameIdRef.current;
+  const potential = Math.floor(lastBetAmount * multiplier * 100) / 100;
+  const secondsLeft = Math.ceil(phaseTimeLeft / 1000);
+  const myRowMult = hasCashedOut ? cashOutMultiplier : phase === "running" ? multiplier : null;
+  const showMe = hasBet && phase !== "betting" ? true : hasBet;
+
+  let mainLabel = `Поставить ${formatStars(betAmount)} ★`;
+  let mainAction: () => void = placeBet;
+  let mainStyle = "from-[#3d8bff] to-[#2f5bff]";
+  if (phase === "betting" && hasBet) { mainLabel = "Отменить ставку"; mainAction = cancelBet; mainStyle = "from-[#ff5c5c] to-[#d73a3a]"; }
+  else if (inRound) { mainLabel = `Забрать ${formatStars(potential)} ★`; mainAction = () => void cashOut(); mainStyle = "from-[#ffb020] to-[#ff7a00]"; }
+  else if (phase !== "betting") {
+    if (queued) { mainLabel = "Отменить ставку"; mainAction = cancelBet; mainStyle = "from-[#ff5c5c] to-[#d73a3a]"; }
+    else { mainLabel = "Сделать ставку на следующий раунд"; mainAction = placeBet; }
+  }
 
   return (
-    <div 
-      className="h-screen flex flex-col overflow-hidden bg-zinc-950"
-      data-testid="page-crash-game"
-    >
-      <GameHeader title={t("crashTitle")} balance={balance} onBack={onBack} gameType="crash" schemaGameType="crash" />
+    <div className="h-screen flex flex-col overflow-hidden bg-[#05061a]" data-testid="page-crash-game">
+      <GameHeader title="Ракета" balance={balance} onBack={onBack} gameType="crash" schemaGameType="crash" />
 
-      <main className="flex-1 flex flex-col p-2 gap-2 overflow-hidden">
-        {/* History */}
-        <div className="flex gap-1.5 overflow-x-auto hide-scrollbar py-1 flex-shrink-0">
-          {history.map((h, i) => (
-            <span
-              key={i}
-              className={`px-2 py-1 rounded-lg text-xs font-bold whitespace-nowrap ${
-                h >= 2 ? "bg-emerald-500/30 text-emerald-400 border border-emerald-500/50" : "bg-red-500/30 text-red-400 border border-red-500/50"
-              }`}
-              data-testid={`history-item-${i}`}
+      {/* History */}
+      <div className="flex gap-1.5 overflow-x-auto hide-scrollbar px-3 py-2 flex-shrink-0">
+        {history.length === 0 && <span className="text-xs text-white/40">История раундов появится здесь</span>}
+        {history.map((h, i) => (
+          <motion.span
+            key={`${history.length - i}`}
+            initial={i === 0 ? { scale: 0, opacity: 0 } : false}
+            animate={{ scale: 1, opacity: 1 }}
+            className={`px-2.5 py-1 rounded-full text-xs font-bold whitespace-nowrap ${h >= 10 ? "bg-[#ffb020]/25 text-[#ffcf6b]" : h >= 2 ? "bg-[#3d8bff]/25 text-[#8db8ff]" : "bg-white/10 text-white/60"}`}
+            data-testid={`history-item-${i}`}
+          >
+            {fmtX(h)}
+          </motion.span>
+        ))}
+      </div>
+
+      {/* Stage */}
+      <div ref={stageRef} className="relative mx-3 rounded-2xl overflow-hidden flex-1 min-h-[220px] border border-white/10">
+        <canvas ref={canvasRef} className="absolute inset-0 w-full h-full" data-testid="crash-canvas" />
+
+        {(phase === "running" || phase === "crashed") && (
+          <div className="absolute top-3 left-4 pointer-events-none">
+            <div className={`text-5xl font-black tabular-nums ${phase === "crashed" ? "text-[#ff5a5a]" : "text-white"}`} style={{ textShadow: "0 4px 20px rgba(0,0,0,.6)" }} data-testid="multiplier-display">
+              {fmtX(multiplier)}
+            </div>
+            {phase === "crashed" && <div className="text-[#ff8a8a] font-bold">Ракета взорвалась</div>}
+            {hasCashedOut && <div className="text-[#ffcf6b] font-bold">Вы забрали {formatStars(cashOutPayout)} ★</div>}
+          </div>
+        )}
+
+        {/* Countdown */}
+        <AnimatePresence>
+          {(phase === "betting" || phase === "preparing") && (
+            <motion.div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, scale: 1.3 }}>
+              <div className="relative w-28 h-28">
+                <svg viewBox="0 0 100 100" className="absolute inset-0 -rotate-90">
+                  <circle cx="50" cy="50" r="44" stroke="rgba(255,255,255,.12)" strokeWidth="7" fill="none" />
+                  <circle cx="50" cy="50" r="44" stroke="#3d8bff" strokeWidth="7" fill="none" strokeLinecap="round"
+                    strokeDasharray={2 * Math.PI * 44} strokeDashoffset={2 * Math.PI * 44 * (1 - (phase === "betting" ? phaseTimeLeft / BETTING_TIME : 0))} />
+                </svg>
+                <div className="absolute inset-0 flex items-center justify-center">
+                  <motion.span key={phase === "betting" ? secondsLeft : "go"} initial={{ scale: 1.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="text-4xl font-black text-white">
+                    {phase === "betting" ? secondsLeft : "🚀"}
+                  </motion.span>
+                </div>
+              </div>
+              <div className="mt-3 text-white/80 font-semibold">{phase === "betting" ? "Приём ставок" : "Запуск!"}</div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Parachute with the winnings */}
+        <AnimatePresence>
+          {parachute && (
+            <motion.div
+              key={parachute.id}
+              className="absolute pointer-events-none flex flex-col items-center"
+              style={{ left: parachute.x - 30, top: parachute.y - 50 }}
+              initial={{ y: 0, opacity: 0, scale: 0.4 }}
+              animate={{ y: 160, opacity: [0, 1, 1, 0.9], scale: 1, rotate: [0, -6, 6, -4, 0] }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 3.2, ease: "easeOut" }}
             >
-              {h.toFixed(2)}x
-            </span>
+              <svg width="60" height="54" viewBox="0 0 60 54">
+                <path d="M4 22 Q30 -8 56 22 Q49 17 43 22 Q37 17 30 22 Q23 17 17 22 Q11 17 4 22Z" fill="#ff5c8a" stroke="#fff" strokeWidth="1.5" />
+                <path d="M4 22 L27 46 M17 22 L28 46 M43 22 L32 46 M56 22 L33 46" stroke="#fff" strokeWidth="1" opacity=".8" />
+                <rect x="24" y="44" width="12" height="9" rx="2" fill="#ffcf6b" />
+              </svg>
+              <div className="mt-0.5 px-2 py-0.5 rounded-full bg-black/60 text-[#ffcf6b] text-xs font-black">+{formatStars(parachute.amount)} ★</div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+
+      {/* Bet sheet */}
+      <div className="flex-shrink-0 mt-2 rounded-t-3xl bg-[#11132b] border-t border-white/10 px-4 pt-3 pb-5 space-y-2.5">
+        <div className="text-white font-bold">Ставка в Ракете</div>
+
+        <div className="flex items-center gap-2">
+          <button onClick={() => { sfx.click(); setBetAmount((v) => Math.max(gameConfig.minBet, Math.round(v / 2))); }} className="w-10 h-10 rounded-xl bg-white/10 text-white flex items-center justify-center"><Minus className="w-4 h-4" /></button>
+          <div className="flex-1 h-10 rounded-xl bg-black/40 flex items-center justify-center gap-1">
+            <input
+              type="number"
+              inputMode="decimal"
+              value={betAmount}
+              onChange={(e) => setBetAmount(Math.max(0, parseFloat(e.target.value) || 0))}
+              className="w-24 bg-transparent text-center text-white text-lg font-bold outline-none"
+              data-testid="input-bet-amount"
+            />
+            <span className="text-[#ffcf6b]">★</span>
+          </div>
+          <button onClick={() => { sfx.click(); setBetAmount((v) => Math.min(gameConfig.maxBet, v * 2)); }} className="w-10 h-10 rounded-xl bg-white/10 text-white flex items-center justify-center"><Plus className="w-4 h-4" /></button>
+        </div>
+
+        <div className="flex gap-1.5">
+          {CHIPS.map((c) => (
+            <button key={c} onClick={() => { sfx.chips(); setBetAmount(c); }} className={`flex-1 h-8 rounded-lg text-sm font-bold ${betAmount === c ? "bg-[#3d8bff] text-white" : "bg-white/10 text-white/80"}`}>{c}</button>
           ))}
+          <button onClick={() => { sfx.chips(); setBetAmount(Math.floor(Math.min(balance, gameConfig.maxBet))); }} className="flex-1 h-8 rounded-lg text-sm font-bold bg-white/10 text-white/80">Всё</button>
         </div>
 
-        {/* Game canvas */}
-        <div className="flex-1 relative rounded-2xl overflow-hidden min-h-0 bg-zinc-900">
-          <canvas
-            ref={canvasRef}
-            className="absolute inset-0 w-full h-full"
-            data-testid="crash-canvas"
-          />
-          
-          {/* Overlay */}
-          <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-            {phase === "betting" && (
-              <div className="text-center bg-black/60 backdrop-blur-sm rounded-2xl p-4 border border-yellow-500/50">
-                <div className="text-yellow-400 text-lg font-bold mb-1">{t("placeBets")}</div>
-                <div className="text-3xl font-bold text-white">{(phaseTimeLeft / 1000).toFixed(1)}с</div>
-                {hasBet && (
-                  <div className="mt-2 text-emerald-400 text-sm">{t("bet")}: {formatStars(lastBetAmount)} ★</div>
-                )}
-              </div>
-            )}
-            
-            {phase === "preparing" && (
-              <div className="text-center bg-black/60 backdrop-blur-sm rounded-2xl p-4 border border-orange-500/50 animate-pulse">
-                <div className="text-orange-400 text-lg font-bold mb-1">{t("launching")}</div>
-                <div className="text-4xl font-bold text-white">{Math.ceil(phaseTimeLeft / 1000)}</div>
-              </div>
-            )}
-            
-            {(phase === "running" || phase === "crashed") && (
-              <div className={`text-center bg-black/60 backdrop-blur-sm rounded-2xl p-4 border ${phase === "crashed" ? "border-red-500/50" : "border-emerald-500/50"}`}>
-                <span
-                  className={`text-5xl font-bold ${
-                    phase === "crashed" ? "text-red-500" : "text-emerald-400"
-                  }`}
-                  data-testid="multiplier-display"
-                >
-                  {multiplier.toFixed(2)}x
-                </span>
-                {phase === "crashed" && (
-                  <p className="text-red-500 font-bold mt-2 text-lg">{t("crashed")}</p>
-                )}
-                {hasCashedOut && (
-                  <p className="text-emerald-400 font-medium mt-2 text-sm">
-                    {t("cashoutAt")} {cashOutMultiplier.toFixed(2)}x (+{formatStars(cashOutPayout)} ★)
-                  </p>
-                )}
-              </div>
-            )}
+        <div className="flex items-center justify-between rounded-xl bg-black/30 px-3 h-11">
+          <div className="flex items-center gap-2">
+            <Switch checked={autoCashout} onCheckedChange={(v) => { sfx.click(); setAutoCashout(v); }} disabled={hasBet || queued} data-testid="switch-auto-cashout" />
+            <span className="text-sm text-white/80">Автовывод</span>
+          </div>
+          <div className="flex items-center gap-1">
+            <button disabled={hasBet || queued} onClick={() => setAutoCashoutAt((v) => Math.max(1.1, Math.round((v - 0.1) * 100) / 100))} className="w-7 h-7 rounded bg-white/10 text-white flex items-center justify-center"><Minus className="w-3 h-3" /></button>
+            <span className="w-14 text-center text-white font-bold tabular-nums" data-testid="input-auto-cashout">{autoCashoutAt.toFixed(2).replace(".", ",")}</span>
+            <button disabled={hasBet || queued} onClick={() => setAutoCashoutAt((v) => Math.min(1000, Math.round((v + 0.1) * 100) / 100))} className="w-7 h-7 rounded bg-white/10 text-white flex items-center justify-center"><Plus className="w-3 h-3" /></button>
           </div>
         </div>
 
-        {/* Controls */}
-        <div className="flex-shrink-0 space-y-2">
-          {/* Cashout button when running */}
-          {phase === "running" && hasBet && !hasCashedOut && (
-            <Button
-              className="w-full h-12 text-lg font-bold bg-gradient-to-r from-emerald-500 to-green-500 hover:from-emerald-600 hover:to-green-600"
-              onClick={cashOut}
-              data-testid="button-cash-out"
-            >
-              {t("cashout")} {formatStars((lastBetAmount * multiplier))} ★
-            </Button>
-          )}
+        <motion.button
+          whileTap={{ scale: 0.97 }}
+          onClick={mainAction}
+          className={`w-full h-13 py-3.5 rounded-2xl font-black text-white text-base bg-gradient-to-r ${mainStyle} shadow-lg`}
+          data-testid={inRound ? "button-cash-out" : "button-place-bet"}
+        >
+          {mainLabel}
+        </motion.button>
 
-          {/* Bet controls when betting phase */}
-          {phase === "betting" && !hasBet && (
-            <div className="space-y-2">
-              <div className="flex gap-1">
-                {quickBetAmounts.map((amount) => (
-                  <Button
-                    key={amount}
-                    variant="outline"
-                    size="sm"
-                    className="flex-1 text-xs"
-                    onClick={() => setBetAmount(amount)}
-                    disabled={amount > balance}
-                  >
-                    ${amount}
-                  </Button>
-                ))}
-              </div>
-              
-              <div className="flex gap-2">
-                <Input
-                  type="number"
-                  value={betAmount}
-                  onChange={(e) => setBetAmount(parseFloat(e.target.value) || 0)}
-                  className="flex-1 h-12 text-center text-lg"
-                  min={gameConfig.minBet}
-                  max={Math.min(gameConfig.maxBet, balance)}
-                  data-testid="input-bet-amount"
-                />
-                <Button
-                  className="h-12 px-8 text-lg font-bold bg-emerald-600 hover:bg-emerald-700"
-                  onClick={() => placeBet(betAmount)}
-                  disabled={betAmount > balance || betAmount < gameConfig.minBet}
-                  data-testid="button-place-bet"
-                >
-                  {t("bet")}
-                </Button>
-              </div>
+        {/* Players */}
+        <div className="rounded-xl bg-black/30 px-3 py-2">
+          <div className="text-xs text-white/50 mb-1">Игроков {showMe ? 1 : 0} · банк {formatStars(showMe ? lastBetAmount : 0)} ★</div>
+          {showMe ? (
+            <div className="flex items-center justify-between text-sm">
+              <span className="text-white font-semibold">Вы</span>
+              <span className="text-white/70">{formatStars(lastBetAmount)} ★</span>
+              <span className={hasCashedOut ? "text-[#ffcf6b] font-bold" : "text-white/60"}>{myRowMult ? fmtX(myRowMult) : "—"}</span>
+              <span className={hasCashedOut ? "text-[#7dff9a] font-bold" : phase === "crashed" ? "text-[#ff8a8a]" : "text-white/60"}>
+                {hasCashedOut ? `${formatStars(cashOutPayout)} ★` : phase === "crashed" ? "0 ★" : myRowMult ? `${formatStars(potential)} ★` : "—"}
+              </span>
             </div>
+          ) : (
+            <div className="text-xs text-white/40">{queued ? `Ставка ${formatStars(lastBetAmount)} ★ на следующий раунд` : "Ставок пока нет"}</div>
           )}
-
-          {/* Waiting message */}
-          {phase === "betting" && hasBet && (
-            <div className="text-center py-3 text-emerald-400 font-medium">
-              {t("betAccepted")}: {formatStars(lastBetAmount)} ★
-            </div>
-          )}
-          
-          {phase !== "betting" && !hasBet && phase !== "crashed" && (
-            <div className="text-center py-3 text-zinc-500">
-              {t("waitingNextRound")}...
-            </div>
-          )}
-
-          {/* Auto features */}
-          <div className="flex gap-4 p-3 bg-zinc-900 rounded-xl border border-zinc-800">
-            <div className="flex items-center gap-2 flex-1">
-              <Switch
-                checked={autoBet}
-                onCheckedChange={setAutoBet}
-                data-testid="switch-auto-bet"
-              />
-              <span className="text-sm text-zinc-400">{t("autoBet")}</span>
-            </div>
-            
-            <div className="flex items-center gap-2 flex-1">
-              <Switch
-                checked={autoCashout}
-                onCheckedChange={setAutoCashout}
-                data-testid="switch-auto-cashout"
-              />
-              <span className="text-sm text-zinc-400">{t("autoCashout")}</span>
-              {autoCashout && (
-                <Input
-                  type="number"
-                  value={autoCashoutAt}
-                  onChange={(e) => setAutoCashoutAt(parseFloat(e.target.value) || 2)}
-                  className="w-16 h-7 text-xs text-center"
-                  min={1.1}
-                  step={0.1}
-                  data-testid="input-auto-cashout"
-                />
-              )}
-            </div>
-          </div>
         </div>
-      </main>
+      </div>
     </div>
   );
+}
+
+function drawRocket(ctx: CanvasRenderingContext2D, x: number, y: number, angle: number, now: number) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  // flame
+  const f = 14 + Math.sin(now / 40) * 4;
+  const fl = ctx.createLinearGradient(-14, 0, -14 - f, 0);
+  fl.addColorStop(0, "#fff3b0");
+  fl.addColorStop(0.4, "#ffb020");
+  fl.addColorStop(1, "rgba(255,80,0,0)");
+  ctx.fillStyle = fl;
+  ctx.beginPath();
+  ctx.moveTo(-14, -6);
+  ctx.quadraticCurveTo(-14 - f, 0, -14, 6);
+  ctx.closePath();
+  ctx.fill();
+  // fins
+  ctx.fillStyle = "#ff4d6d";
+  ctx.beginPath(); ctx.moveTo(-10, -7); ctx.lineTo(-18, -15); ctx.lineTo(-4, -7); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(-10, 7); ctx.lineTo(-18, 15); ctx.lineTo(-4, 7); ctx.fill();
+  // body
+  const body = ctx.createLinearGradient(0, -8, 0, 8);
+  body.addColorStop(0, "#ffffff");
+  body.addColorStop(1, "#b9c3d9");
+  ctx.fillStyle = body;
+  ctx.beginPath();
+  ctx.moveTo(-14, -7);
+  ctx.lineTo(8, -7);
+  ctx.quadraticCurveTo(22, 0, 8, 7);
+  ctx.lineTo(-14, 7);
+  ctx.closePath();
+  ctx.fill();
+  // nose and window
+  ctx.fillStyle = "#ff4d6d";
+  ctx.beginPath(); ctx.moveTo(10, -6); ctx.quadraticCurveTo(22, 0, 10, 6); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = "#3d8bff";
+  ctx.beginPath(); ctx.arc(0, 0, 3.6, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 1.2; ctx.stroke();
+  ctx.restore();
 }

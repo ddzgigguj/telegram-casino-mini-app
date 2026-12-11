@@ -1,3 +1,4 @@
+import { sfx } from "@/lib/sfx";
 import { useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { motion, AnimatePresence, useAnimationControls } from "framer-motion";
@@ -87,6 +88,8 @@ function CaseView({ caseId, onBack, onOpenWallet }: { caseId: string; onBack: ()
       items[WIN_INDEX] = data.drop;
       setReel(items);
       await controls.set({ x: 0 });
+      // Ticks while the reel passes items, slowing down with it
+      [0, 0.15, 0.3, 0.45, 0.6, 0.8, 1.0, 1.25, 1.55, 1.9, 2.3, 2.8, 3.4, 4.1].forEach((t) => setTimeout(() => sfx.tick(), t * 1000));
       const width = reelBox.current?.clientWidth ?? 320;
       const jitter = (Math.random() - 0.5) * (CELL * 0.6);
       await controls.start({
@@ -94,6 +97,8 @@ function CaseView({ caseId, onBack, onOpenWallet }: { caseId: string; onBack: ()
         transition: { duration: 5, ease: [0.1, 0.75, 0.15, 1] },
       });
       hapticFeedback("heavy");
+      sfx.chest();
+      setTimeout(() => sfx.bigWin(), 250);
       setSpinning(false);
       setResult(data);
       refreshWallet();

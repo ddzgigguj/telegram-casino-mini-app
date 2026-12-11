@@ -92,6 +92,37 @@ function generateCrashPoint(): number {
 interface CrashState {
   crashPoint: number;
   startedAt: number;
+  /** Optional automatic cash-out multiplier chosen by the player before the round. */
+  autoCashout?: number;
+}
+
+/** True when the player's auto cash-out is hit before the crash. */
+function autoCashoutWins(state: CrashState): boolean {
+  return !!state.autoCashout && state.autoCashout > 1 && state.autoCashout < state.crashPoint;
+}
+
+/** Pays an automatic cash-out at its multiplier. */
+async function settleCrashAutoCashout(round: GameRound) {
+  const state = parseState<CrashState>(round);
+  const currency = round.currency as Currency;
+  const multiplier = state.autoCashout!;
+  const payout = await applyWinLimit(round.betAmount, round.betAmount * multiplier, currency);
+  const closed = await storage.closeGameRound(round.id, "won", payout);
+  if (closed) {
+    await recordClosedRound(round.odejs, "crash", currency, round.betAmount, payout, { cashoutAt: multiplier, crashPoint: state.crashPoint, auto: true });
+  }
+  const timer = crashTimers.get(round.id);
+  if (timer) clearTimeout(timer);
+  crashTimers.delete(round.id);
+  return closed;
+}
+
+/** Ends a round whose time ran out: an auto cash-out below the crash point wins, otherwise it is lost. */
+async function settleCrashEnd(round: GameRound) {
+  const state = parseState<CrashState>(round);
+  if (autoCashoutWins(state)) return settleCrashAutoCashout(round);
+  await settleCrashLoss(round);
+  return null;
 }
 
 async function settleCrashLoss(round: GameRound) {
@@ -327,18 +358,21 @@ export function registerGameRoutes(app: Express) {
       const active = await storage.getActiveGameRound(userId, "crash");
       if (active) {
         const state = parseState<CrashState>(active);
-        if (Date.now() - state.startedAt >= crashTimeMs(state.crashPoint)) await settleCrashLoss(active);
+        if (Date.now() - state.startedAt >= crashTimeMs(state.crashPoint)) await settleCrashEnd(active);
         else return res.status(409).json({ error: "Round already in progress", gameId: active.id });
       }
 
-      const state: CrashState = { crashPoint: generateCrashPoint(), startedAt: Date.now() };
+      const { autoCashout } = z.object({ autoCashout: z.number().min(1.01).max(1000).optional() }).parse(req.body);
+      const state: CrashState = { crashPoint: generateCrashPoint(), startedAt: Date.now(), autoCashout: autoCashout ? Math.floor(autoCashout * 100) / 100 : undefined };
       const { round, user } = await storage.startGameRound(userId, "crash", data.currency, data.amount, state);
 
+      // Settles at the auto cash-out moment if it comes first, otherwise right after the crash
+      const settleAt = autoCashoutWins(state) ? crashTimeMs(state.autoCashout!) : crashTimeMs(state.crashPoint) + 1000;
       const timer = setTimeout(() => {
         storage.getGameRound(round.id, userId)
-          .then((r) => (r && r.status === "active" ? settleCrashLoss(r) : undefined))
+          .then((r) => (r && r.status === "active" ? settleCrashEnd(r) : undefined))
           .catch((e) => console.error("Crash auto-settle error:", e));
-      }, crashTimeMs(state.crashPoint) + 1000);
+      }, settleAt);
       crashTimers.set(round.id, timer);
 
       // The crash point is NOT sent to the client.
@@ -355,6 +389,14 @@ export function registerGameRoutes(app: Express) {
       const state = parseState<CrashState>(round);
       const elapsed = Date.now() - state.startedAt;
       if (round.status === "active") {
+        if (autoCashoutWins(state) && elapsed >= crashTimeMs(state.autoCashout!)) {
+          const closed = await settleCrashAutoCashout(round);
+          return res.json({
+            crashed: false, cashedOut: true, auto: true, multiplier: crashMultiplierAt(elapsed),
+            cashoutAt: state.autoCashout, crashPoint: state.crashPoint, payout: closed?.round.payout ?? 0,
+            newBalance: closed?.user ? balanceOf(closed.user, round.currency as Currency) : undefined,
+          });
+        }
         if (elapsed >= crashTimeMs(state.crashPoint)) {
           await settleCrashLoss(round);
           return res.json({ crashed: true, crashPoint: state.crashPoint, multiplier: state.crashPoint });
@@ -364,6 +406,9 @@ export function registerGameRoutes(app: Express) {
       res.json({
         crashed: round.status === "lost",
         cashedOut: round.status === "won",
+        auto: round.status === "won" && autoCashoutWins(state),
+        cashoutAt: autoCashoutWins(state) ? state.autoCashout : undefined,
+        multiplier: crashMultiplierAt(elapsed),
         crashPoint: state.crashPoint,
         payout: round.payout,
       });
@@ -380,7 +425,15 @@ export function registerGameRoutes(app: Express) {
       if (!round || round.status !== "active") return res.status(400).json({ error: "No active round" });
 
       const state = parseState<CrashState>(round);
-      const multiplier = crashMultiplierAt(Date.now() - state.startedAt);
+      const elapsedNow = Date.now() - state.startedAt;
+      if (autoCashoutWins(state) && elapsedNow >= crashTimeMs(state.autoCashout!)) {
+        const closed = await settleCrashAutoCashout(round);
+        return res.json({
+          success: true, auto: true, multiplier: state.autoCashout, crashPoint: state.crashPoint, payout: closed?.round.payout ?? 0,
+          newBalance: closed?.user ? balanceOf(closed.user, round.currency as Currency) : undefined,
+        });
+      }
+      const multiplier = crashMultiplierAt(elapsedNow);
       const currency = round.currency as Currency;
       if (multiplier >= state.crashPoint) {
         await settleCrashLoss(round);
@@ -985,13 +1038,14 @@ export function registerGameRoutes(app: Express) {
 
       let awardedFreeSpins = 0;
       if (spin.scatterCount >= 3 && (canWin || (!bonus && data.isBonusBuy))) {
-        awardedFreeSpins = 4 + (spin.scatterCount - 3);
+        awardedFreeSpins = 5 + (spin.scatterCount - 3); // bonus mode: 5 pickaxe spins on a kept grid
         await grantFreeSpins(userId, "minedrop_freespins", currency, bet, awardedFreeSpins, { grid: spin.blockGrid });
       }
       const remaining = await storage.getActiveGameRound(userId, "minedrop_freespins");
 
       res.json({
         topReel: spin.topReel,
+        startGrid: spin.startGrid,
         blockGrid: spin.blockGrid,
         nextBlockGrid: !bonus && awardedFreeSpins === 0 ? generateMinedropGrid() : null,
         totalWin: payout,
@@ -1275,6 +1329,8 @@ function generateMinedropGrid(): MinedropBlock[][] {
 
 function generateMinedropSpin(bet: number, canWin: boolean, storedGrid: MinedropBlock[][] | null, extraChance: boolean, bonusBuy: boolean) {
   const blockGrid: MinedropBlock[][] = storedGrid ? storedGrid.map((r) => r.map((b) => ({ ...b }))) : generateMinedropGrid();
+  // The grid the player sees before the pickaxes fall (the client animates from it)
+  const startGrid: MinedropBlock[][] = blockGrid.map((r) => r.map((b) => ({ ...b })));
   const topReel: number[][] = [];
   let scatterCount = 0;
   const scatterChance = extraChance ? 0.10 : 0.02;
@@ -1359,7 +1415,14 @@ function generateMinedropSpin(bet: number, canWin: boolean, storedGrid: Minedrop
   }
 
   totalWin *= chestMultipliers.reduce((product, c) => product * c.multiplier, 1);
-  if (!canWin && totalWin > bet) totalWin = Math.min(totalWin * 0.1, bet * 0.5);
+  if (!canWin && totalWin > bet) {
+    const reduced = Math.min(totalWin * 0.1, bet * 0.5);
+    // Scale the per-block amounts too, so what the player sees adds up to what is paid
+    const k = reduced / totalWin;
+    for (const b of brokenBlocks) b.payout = roundMoney(b.payout * k);
+    totalWin = reduced;
+  }
+  for (const b of brokenBlocks) b.payout = roundMoney(b.payout);
 
-  return { topReel, blockGrid, totalWin: roundMoney(totalWin), brokenBlocks, chestMultipliers, scatterCount };
+  return { topReel, startGrid, blockGrid, totalWin: roundMoney(totalWin), brokenBlocks, chestMultipliers, scatterCount };
 }

@@ -1,3 +1,4 @@
+import { sfx } from "@/lib/sfx";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { motion, AnimatePresence, animate, useMotionValue, useTransform } from "framer-motion";
@@ -61,12 +62,14 @@ export function UpgradePage({ onOpenWallet }: { onOpenWallet: () => void }) {
     },
     onSuccess: async (data) => {
       hapticFeedback("medium");
+      sfx.launch();
       // The pointer stops exactly at the server roll: inside the gold arc means a win
       const base = Math.ceil(lastRotation.current / 360) * 360;
       const to = base + 360 * 5 + data.roll * 360;
       lastRotation.current = to;
       await animate(rotation, to, { duration: 4, ease: [0.12, 0.8, 0.18, 1] });
       hapticFeedback(data.win ? "heavy" : "rigid");
+      if (data.win) sfx.bigWin(); else sfx.explosion();
       setSpinning(false);
       setResult(data);
       setSelectedIds([]);
