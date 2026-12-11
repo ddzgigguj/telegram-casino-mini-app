@@ -1,3 +1,4 @@
+import { USER_QUERY_KEY } from "@/lib/auth";
 import { useState, useEffect } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { GameHeader } from "@/components/GameHeader";
@@ -56,7 +57,7 @@ export function ScissorsGame({ balance, onBalanceChange, onBack }: ScissorsGameP
   const playMutation = useMutation({
     mutationFn: async ({ betAmount, choice }: { betAmount: number; choice: Choice }) => {
       const response = await apiRequest("POST", "/api/games/scissors/play", {
-        odejs: user?.id || "demo",
+        odejs: user?.id,
         amount: betAmount,
         choice,
       });
@@ -92,7 +93,7 @@ export function ScissorsGame({ balance, onBalanceChange, onBack }: ScissorsGameP
         hapticFeedback("heavy");
         toast({
           title: t("youWon"),
-          description: `${formatCurrencyAmount(data.payout, "usd", true)} (2x)`,
+          description: `${formatCurrencyAmount(data.payout, "usd", true)} (${data.multiplier}x)`,
         });
       } else if (data.result === "draw") {
         hapticFeedback("medium");
@@ -104,7 +105,7 @@ export function ScissorsGame({ balance, onBalanceChange, onBack }: ScissorsGameP
         hapticFeedback("rigid");
       }
       
-      queryClient.invalidateQueries({ queryKey: ["/api/users/telegram"] });
+      queryClient.invalidateQueries({ queryKey: USER_QUERY_KEY });
     },
     onError: () => {
       toast({
@@ -112,7 +113,7 @@ export function ScissorsGame({ balance, onBalanceChange, onBack }: ScissorsGameP
         description: `${t("failedToPlay")}. ${t("tryAgain")}`,
         variant: "destructive",
       });
-      queryClient.invalidateQueries({ queryKey: ["/api/users/telegram"] });
+      queryClient.invalidateQueries({ queryKey: USER_QUERY_KEY });
     },
   });
 
@@ -243,7 +244,7 @@ export function ScissorsGame({ balance, onBalanceChange, onBack }: ScissorsGameP
         <div className="flex-shrink-0">
           {!result && (
             <div className="bg-black/60 backdrop-blur-sm border border-emerald-500/30 rounded-xl p-3 mb-2">
-              <p className="text-sm text-white/60 mb-2 text-center">{t("chooseMove")} (2x)</p>
+              <p className="text-sm text-white/60 mb-2 text-center">{t("chooseMove")} (1.94x)</p>
               <div className="flex justify-center gap-3">
                 {choices.map((choice) => {
                   const Icon = choice.icon;

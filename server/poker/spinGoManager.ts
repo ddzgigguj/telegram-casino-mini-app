@@ -1,3 +1,4 @@
+import { secureRandom } from "../rng";
 import { spinGoConfigs } from "@shared/schema";
 
 interface QueuedPlayer {
@@ -26,14 +27,14 @@ interface SpinGoMatch {
 }
 
 function generateMatchId(): string {
-  return `spingo_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+  return `spingo_${Date.now()}_${secureRandom().toString(36).substr(2, 9)}`;
 }
 
 function determineMultiplier(configId: string): number {
   const config = spinGoConfigs.find(c => c.id === configId);
   if (!config) return 2;
   
-  const rand = Math.random() * 100;
+  const rand = secureRandom() * 100;
   let cumulative = 0;
   
   for (const option of config.multiplierOptions) {

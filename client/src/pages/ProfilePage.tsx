@@ -1,3 +1,4 @@
+import { USER_QUERY_KEY } from "@/lib/auth";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -61,7 +62,7 @@ export function ProfilePage({ balance, onBack, onOpenAdmin, onOpenWallet }: Prof
     },
     onSuccess: (data) => {
       hapticFeedback("heavy");
-      queryClient.invalidateQueries({ queryKey: ["/api/users/telegram"] });
+      queryClient.invalidateQueries({ queryKey: USER_QUERY_KEY });
       toast({
         title: language === "ru" ? "Бонус получен!" : "Bonus received!",
         description: data.message,

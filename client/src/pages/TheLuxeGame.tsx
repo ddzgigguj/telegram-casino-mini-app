@@ -1,3 +1,4 @@
+import { USER_QUERY_KEY } from "@/lib/auth";
 import { useState, useRef, useEffect, useCallback } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { GameHeader } from "@/components/GameHeader";
@@ -283,6 +284,23 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
 
   useEffect(() => {
     setCurrentGame("luxe");
+    // Restore unfinished free spins after a reload
+    fetch("/api/games/free-spins")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        const bonus = data?.luxe_bonus;
+        if (!bonus || bonus.remaining <= 0) return;
+        setBonusState({
+          mode: (bonus.bonusTrigger || "black_and_gold") as BonusMode,
+          spinsRemaining: bonus.remaining,
+          totalWin: 0,
+          stickyFrames: bonus.stickyFrames || [],
+        });
+        setFreeSpins(bonus.remaining);
+        setBonusBetAmount(bonus.betAmount);
+        setWaitingForResume(true);
+      })
+      .catch(() => {});
     return () => {
       spinTimeouts.current.forEach(clearTimeout);
       if (animationInterval.current) clearInterval(animationInterval.current);
@@ -399,11 +417,11 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
       
       const isBonusSpin = bonusState.mode !== "none" && bonusState.spinsRemaining > 0;
       
+      // Free spins and sticky frames are held by the server (G-05)
       const response = await apiRequest("POST", "/api/games/luxe/spin", {
-        userId: user?.id || "demo",
         amount: betAmount,
         isBonusSpin,
-        stickyFrames: isBonusSpin ? bonusState.stickyFrames : [],
+        currency: "usd",
       });
       
       return { ...await response.json(), betAmount, wasBonusSpin: isBonusSpin };
@@ -460,23 +478,8 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
         if (data.wasBonusSpin) {
           bonusTotalWinRef.current += payout;
           const newTotalWin = bonusTotalWinRef.current;
-          const newSpinsRemaining = bonusState.spinsRemaining - 1;
-          
-          let extraSpins = 0;
-          if (data.scatterCount >= 3) {
-            extraSpins = 4;
-          } else if (data.scatterCount >= 2) {
-            extraSpins = 2;
-          }
-          
-          if (extraSpins > 0) {
-            toast({
-              title: `+${extraSpins} FREE SPINS!`,
-              description: "Scatter retrigger",
-            });
-          }
-          
-          const finalSpinsRemaining = newSpinsRemaining + extraSpins;
+          // The server is the source of truth for the number of free spins left
+          const finalSpinsRemaining: number = data.freeSpinsRemaining ?? 0;
           
           // Use updated sticky frames from server for super bonus frame doubling
           // If updatedStickyFrames is null/undefined, keep existing frames (no change)
@@ -536,9 +539,9 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
           }
         }
         
-        queryClient.invalidateQueries({ queryKey: ["/api/users/telegram"] });
+        queryClient.invalidateQueries({ queryKey: USER_QUERY_KEY });
         
-        if (data.wasBonusSpin && bonusState.spinsRemaining > 1) {
+        if (data.wasBonusSpin && (data.freeSpinsRemaining ?? 0) > 0) {
           if (!isPageVisibleRef.current || waitingForResumeRef.current) {
             setWaitingForResume(true);
             return;
@@ -581,7 +584,7 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
         description: "Spin failed. Try again.",
         variant: "destructive",
       });
-      queryClient.invalidateQueries({ queryKey: ["/api/users/telegram"] });
+      queryClient.invalidateQueries({ queryKey: USER_QUERY_KEY });
     },
   });
 
@@ -604,9 +607,9 @@ export function TheLuxeGame({ balance, onBalanceChange, onBack }: TheLuxeGamePro
   const bonusBuyMutation = useMutation({
     mutationFn: async ({ bonusType }: { bonusType: "regular" | "super" }) => {
       const response = await apiRequest("POST", "/api/games/luxe/buy-bonus", {
-        userId: user?.id || "demo",
         betAmount: currentBet,
         bonusType,
+        currency: "usd",
       });
       return response.json();
     },

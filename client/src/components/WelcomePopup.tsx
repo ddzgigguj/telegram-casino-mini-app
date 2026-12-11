@@ -1,3 +1,4 @@
+import { USER_QUERY_KEY } from "@/lib/auth";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "framer-motion";
@@ -64,7 +65,7 @@ export function WelcomePopup({ onClose }: WelcomePopupProps) {
     },
     onSuccess: (data) => {
       hapticFeedback("heavy");
-      queryClient.invalidateQueries({ queryKey: ["/api/users/telegram", user?.telegramId] });
+      queryClient.invalidateQueries({ queryKey: USER_QUERY_KEY });
       
       const title = data.type === "referral" 
         ? (language === "ru" ? "Реферальный бонус!" : "Referral bonus!")

@@ -1,3 +1,4 @@
+import { USER_QUERY_KEY } from "@/lib/auth";
 import { useState, useCallback, useEffect } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { GameHeader } from "@/components/GameHeader";
@@ -42,12 +43,13 @@ export function DiceGame({ balance, onBalanceChange, onBack }: DiceGameProps) {
   }, [setCurrentGame]);
 
   const calculateMultiplier = useCallback((t: number, over: boolean) => {
-    const winChance = over ? (100 - t) / 100 : t / 100;
+    // Same odds as the server: roll 1..100, "over" wins above t, "under" wins below t
+    const winChance = over ? (100 - t) / 100 : (t - 1) / 100;
     if (winChance <= 0) return 0;
     return Math.floor((0.97 / winChance) * 100) / 100;
   }, []);
 
-  const winChance = isOver ? 100 - target : target;
+  const winChance = isOver ? 100 - target : target - 1;
   const multiplier = calculateMultiplier(target, isOver);
 
   const rollMutation = useMutation({
@@ -66,7 +68,7 @@ export function DiceGame({ balance, onBalanceChange, onBack }: DiceGameProps) {
       
       const [response] = await Promise.all([
         apiRequest("POST", "/api/games/dice/roll", {
-          odejs: user?.id || "demo",
+          odejs: user?.id,
           amount: betAmount,
           target,
           isOver,
@@ -99,7 +101,7 @@ export function DiceGame({ balance, onBalanceChange, onBack }: DiceGameProps) {
       }
       
       // Invalidate user query to sync balance
-      queryClient.invalidateQueries({ queryKey: ["/api/users/telegram"] });
+      queryClient.invalidateQueries({ queryKey: USER_QUERY_KEY });
     },
     onError: () => {
       toast({
@@ -108,7 +110,7 @@ export function DiceGame({ balance, onBalanceChange, onBack }: DiceGameProps) {
         variant: "destructive",
       });
       // Revert balance on error
-      queryClient.invalidateQueries({ queryKey: ["/api/users/telegram"] });
+      queryClient.invalidateQueries({ queryKey: USER_QUERY_KEY });
     },
   });
 

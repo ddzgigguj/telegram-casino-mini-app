@@ -1,35 +1,32 @@
 import TelegramBot from "node-telegram-bot-api";
 import fs from "fs";
-import path from "path";
+import { randomUUID } from "node:crypto";
 
-const token = process.env.TELEGRAM_BOT_TOKEN_1;
+// T-01: one variable name everywhere (same as auth.ts and .env.example)
+const token = process.env.TELEGRAM_BOT_TOKEN;
 
-// Get the app URL - ALWAYS use production URL for Telegram Mini App
-// Dev URLs don't work with Telegram - they require authentication
-function getAppUrl(): string {
-  // Priority 1: Explicit deployment URL from Replit
-  if (process.env.REPLIT_DEPLOYMENT_URL) {
-    return process.env.REPLIT_DEPLOYMENT_URL;
-  }
-  
-  // Priority 2: Custom production URL (set this after publishing)
-  if (process.env.MINI_APP_URL) {
-    return process.env.MINI_APP_URL;
-  }
-  
-  // Priority 3: Construct from Replit slug (for published apps)
-  if (process.env.REPL_SLUG && process.env.REPL_OWNER) {
-    return `https://${process.env.REPL_SLUG}.${process.env.REPL_OWNER}.repl.co`;
-  }
-  
-  // Fallback: Default production URL
-  return "https://workspace.pashavatsak.repl.co";
+/** T-05: the Mini App URL must be configured explicitly; there is no foreign fallback domain. */
+function getAppUrl(): string | null {
+  const url = process.env.MINI_APP_URL || process.env.REPLIT_DEPLOYMENT_URL;
+  if (!url) return null;
+  return url.startsWith("http") ? url : `https://${url}`;
+}
+
+function playKeyboard(text: string, startParam?: string): TelegramBot.InlineKeyboardMarkup | undefined {
+  const url = getAppUrl();
+  if (!url) return undefined;
+  const target = startParam ? `${url}${url.includes("?") ? "&" : "?"}ref=${encodeURIComponent(startParam)}` : url;
+  return { inline_keyboard: [[{ text, web_app: { url: target } }]] };
+}
+
+/** T-04: HTML parse mode with escaping, so user-provided text can never break formatting. */
+export function escapeHtml(text: string): string {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
 let bot: TelegramBot | null = null;
-let botStartTime: number = 0;
-const processedChats = new Map<number, number>(); // chatId -> last processed timestamp
-const processedPaymentChargeIds = new Set<string>(); // Track processed payment charge IDs to prevent double-credit
+let botStartTime = 0;
+const processedChats = new Map<number, number>();
 
 export function stopTelegramBot() {
   if (bot) {
@@ -42,114 +39,67 @@ export function stopTelegramBot() {
 
 export function initTelegramBot() {
   if (!token) {
-    console.log("TELEGRAM_BOT_TOKEN_1 not set, bot disabled");
+    console.log("TELEGRAM_BOT_TOKEN not set, bot disabled");
     return null;
   }
-  
-  // Stop existing bot if any
+  if (!getAppUrl()) {
+    console.warn("MINI_APP_URL is not set: the bot will not show the Play button");
+  }
+
   stopTelegramBot();
-  
-  // Record bot start time to ignore old messages
   botStartTime = Math.floor(Date.now() / 1000);
-  
+
   try {
-    bot = new TelegramBot(token, { 
-      polling: {
-        interval: 3000,
-        autoStart: true,
-        params: {
-          timeout: 30
-        }
-      }
-    });
-    
-    // Handle polling errors gracefully - but DON'T stop the bot
-    // We need the bot instance for sending broadcasts even if polling fails
+    bot = new TelegramBot(token, { polling: { interval: 3000, autoStart: true, params: { timeout: 30 } } });
+
     bot.on("polling_error", (error: any) => {
-      if (error.code === "ETELEGRAM" && error.message.includes("409 Conflict")) {
-        // Another instance is polling - just log it, don't stop
-        // Bot can still SEND messages, just can't receive via polling
+      if (error?.code === "ETELEGRAM" && String(error.message).includes("409 Conflict")) {
         console.log("Polling conflict detected (another instance active) - bot still works for sending");
-      } else if (error.message && !error.message.includes("ETELEGRAM")) {
-        console.error("Bot polling error:", error.message);
+      } else {
+        console.error("Bot polling error:", error?.message);
       }
     });
-    
-    // Log bot info on start
-    bot.getMe().then((me) => {
-      console.log(`Telegram bot started: @${me.username} (ID: ${me.id})`);
-    }).catch((err) => {
-      console.error("Failed to get bot info:", err.message);
-    });
-    
-    // Use onText for specific command matching - more reliable
-    bot.onText(/\/start(.*)/, async (msg, match) => {
-      // Ignore old messages
+
+    bot.getMe()
+      .then((me) => console.log(`Telegram bot started: @${me.username} (ID: ${me.id})`))
+      .catch((err) => console.error("Failed to get bot info:", err.message));
+
+    bot.onText(/^\/start(?:\s+(.+))?$/, async (msg, match) => {
       if (msg.date < botStartTime) return;
-      
       const chatId = msg.chat.id;
       const now = Date.now();
-      
-      // Rate limit: prevent duplicate responses within 5 seconds per chat
-      const lastProcessed = processedChats.get(chatId) || 0;
-      if (now - lastProcessed < 5000) {
-        return; // Skip - already responded recently
-      }
+      if (now - (processedChats.get(chatId) || 0) < 5000) return;
       processedChats.set(chatId, now);
-      
-      // Clean old entries
       if (processedChats.size > 10000) {
         const cutoff = now - 60000;
-        Array.from(processedChats.entries()).forEach(([cid, time]) => {
-          if (time < cutoff) processedChats.delete(cid);
-        });
+        processedChats.forEach((time, cid) => { if (time < cutoff) processedChats.delete(cid); });
       }
-      
-      const startParam = match?.[1]?.trim() || null;
-      
-      // Build app URL with referral if present
-      let appUrl = getAppUrl();
-      if (startParam && startParam.startsWith("ref_")) {
-        appUrl += `?ref=${startParam.replace("ref_", "")}`;
-      }
-      
+
+      const rawParam = match?.[1]?.trim() || "";
+      const startParam = /^[A-Za-z0-9_-]{1,64}$/.test(rawParam) ? rawParam.replace(/^ref_/, "") : undefined;
+
+      // T-06: the list matches the games that are actually in the app
+      const text =
+        "🎰 <b>Welcome!</b>\n\n" +
+        "🎮 <b>Games:</b>\n" +
+        "♠️ Poker\n🚀 Crash\n💣 Mines\n🎲 Dice\n💎 The Luxe\n🏺 Egypt Treasures\n⛏ Minedrop\n" +
+        "✂️ Rock-Paper-Scissors\n🐢 Turtle Race\n🃏 Blackjack\n✈️ Avia Masters\n\n" +
+        "💵 New players get <b>$1</b> to start." +
+        (startParam ? "\n🎁 <b>You were invited by a friend!</b>" : "") +
+        "\n\n🔞 18+. Play responsibly.";
+
       try {
-        await bot!.sendMessage(
-          chatId,
-          `🎰 *Welcome to Papa Casino!*\n\n` +
-          `💰 Big wins and exciting games await you!\n\n` +
-          `🎮 *9 games to choose from:*\n` +
-          `♠️ Poker\n` +
-          `🚀 Crash\n` +
-          `💣 Mines\n` +
-          `🎲 Dice\n` +
-          `🎰 Slots\n` +
-          `✂️ Rock-Paper-Scissors\n` +
-          `🐢 Turtle Race\n` +
-          `🃏 Blackjack\n` +
-          `✈️ Avia Masters\n\n` +
-          `💵 Get *$1* to start!` +
-          (startParam ? `\n🎁 *Bonus from a friend!*` : "") +
-          `\n\n👇 *Click the button below to start playing:*`,
-          {
-            parse_mode: "Markdown",
-            reply_markup: {
-              inline_keyboard: [
-                [{ text: "🎮 PLAY NOW", web_app: { url: appUrl } }]
-              ]
-            }
-          }
-        );
+        await bot!.sendMessage(chatId, text, { parse_mode: "HTML", reply_markup: playKeyboard("🎮 PLAY NOW", startParam) });
       } catch (err) {
         console.error("Failed to send start message:", err);
       }
     });
-    
-    bot.onText(/\/balance/, async (msg) => {
+
+    bot.onText(/^\/balance$/, async (msg) => {
       if (msg.date < botStartTime) return;
-      await bot!.sendMessage(msg.chat.id, "💰 Your balance: check in the app");
+      await bot!.sendMessage(msg.chat.id, "💰 Your balance is shown in the app.", { reply_markup: playKeyboard("🎮 Open") });
     });
-    
+
     console.log("Telegram bot initialized successfully");
     return bot;
   } catch (error) {
@@ -158,168 +108,130 @@ export function initTelegramBot() {
   }
 }
 
-export async function sendPromotionalMessage(chatIds: string[], message: string, photoPath?: string) {
-  if (!bot) {
-    throw new Error("Bot not initialized");
-  }
-  
-  const results: { chatId: string; success: boolean; error?: string }[] = [];
-  
-  for (const chatId of chatIds) {
-    try {
-      if (photoPath && fs.existsSync(photoPath)) {
-        await bot.sendPhoto(chatId, fs.createReadStream(photoPath), {
-          caption: message,
-          parse_mode: "Markdown",
-          reply_markup: {
-            inline_keyboard: [
-              [{ text: "ИГРАТЬ", web_app: { url: getAppUrl() } }]
-            ]
-          }
-        });
-      } else {
-        await bot.sendMessage(chatId, message, {
-          parse_mode: "Markdown",
-          reply_markup: {
-            inline_keyboard: [
-              [{ text: "ИГРАТЬ", web_app: { url: getAppUrl() } }]
-            ]
-          }
-        });
-      }
-      results.push({ chatId, success: true });
-    } catch (error: any) {
-      results.push({ chatId, success: false, error: error.message });
-    }
-  }
-  
-  return results;
-}
-
-export async function broadcastToAllUsers(message: string, photoPath?: string) {
-  if (!bot) {
-    throw new Error("Bot not initialized");
-  }
-  
-  return { message: "Broadcast would be sent to all registered users" };
-}
-
-export async function sendWinnerNotification(chatId: string, amount: number, game: string) {
-  if (!bot) return;
-  
-  try {
-    const moneyImagePath = path.join(process.cwd(), "attached_assets/generated_images/pile_of_money_casino_style.png");
-    
-    const message = 
-      `🎉 *БОЛЬШОЙ ВЫИГРЫШ!*\n\n` +
-      `💰 Вы выиграли *$${amount.toFixed(2)}* в игре ${game}!\n\n` +
-      `🔥 Продолжайте играть и выигрывать!\n` +
-      `🍀 Удача на вашей стороне!`;
-    
-    if (fs.existsSync(moneyImagePath)) {
-      await bot.sendPhoto(chatId, fs.createReadStream(moneyImagePath), {
-        caption: message,
-        parse_mode: "Markdown"
-      });
-    } else {
-      await bot.sendMessage(chatId, message, { parse_mode: "Markdown" });
-    }
-  } catch (error) {
-    console.error("Failed to send winner notification:", error);
-  }
-}
-
 export function getBot() {
   return bot;
 }
 
-export async function createStarsInvoiceLink(amount: number, userId: string): Promise<string | null> {
-  if (!bot) {
-    throw new Error("Bot not initialized");
-  }
-  
-  try {
-    const link = await bot.createInvoiceLink(
-      `${amount} Stars`,
-      `Пополнение баланса Stars в казино`,
-      JSON.stringify({ userId, amount, type: "stars_deposit" }),
-      "",
-      "XTR",
-      [{ label: `${amount} Stars`, amount }]
-    );
-    return link;
-  } catch (error: any) {
-    console.error("Failed to create invoice link:", error);
-    throw error;
+async function sendOne(chatId: string, message: string, photoPath?: string) {
+  const options = { parse_mode: "HTML" as const, reply_markup: playKeyboard("ИГРАТЬ") };
+  const html = escapeHtml(message);
+  if (photoPath && fs.existsSync(photoPath)) {
+    await bot!.sendPhoto(chatId, fs.createReadStream(photoPath), { caption: html, ...options });
+  } else {
+    await bot!.sendMessage(chatId, html, options);
   }
 }
 
-export async function refundStarsPayment(userId: number, telegramPaymentChargeId: string): Promise<boolean> {
-  if (!bot || !token) {
-    throw new Error("Bot not initialized");
-  }
-  
-  try {
-    const response = await fetch(`https://api.telegram.org/bot${token}/refundStarPayment`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        user_id: userId,
-        telegram_payment_charge_id: telegramPaymentChargeId
-      })
-    });
-    
-    const result = await response.json();
-    if (!result.ok) {
-      throw new Error(result.description || "Refund failed");
-    }
-    return true;
-  } catch (error: any) {
-    console.error("Failed to refund Stars payment:", error);
-    throw error;
-  }
-}
-
-export function initStarsPaymentHandlers(onPaymentSuccess: (userId: string, amount: number, chargeId: string) => Promise<void>) {
-  if (!bot) return;
-  
-  bot.on("pre_checkout_query", async (query) => {
+export async function sendPromotionalMessage(chatIds: string[], message: string, photoPath?: string) {
+  if (!bot) throw new Error("Bot not initialized");
+  const results: { chatId: string; success: boolean; error?: string }[] = [];
+  for (const chatId of chatIds) {
     try {
-      await bot!.answerPreCheckoutQuery(query.id, true);
+      await sendOne(chatId, message, photoPath);
+      results.push({ chatId, success: true });
+    } catch (error: any) {
+      results.push({ chatId, success: false, error: error?.message });
+    }
+  }
+  return results;
+}
+
+// T-03: broadcasts run in the background under Telegram's limit (~25 messages/s), honouring 429 retry_after.
+interface BroadcastJob { id: string; total: number; sent: number; failed: number; done: boolean }
+const broadcastJobs = new Map<string, BroadcastJob>();
+
+export function queueBroadcast(chatIds: string[], message: string, photoPath?: string): BroadcastJob {
+  if (!bot) throw new Error("Bot not initialized");
+  const job: BroadcastJob = { id: randomUUID(), total: chatIds.length, sent: 0, failed: 0, done: false };
+  broadcastJobs.set(job.id, job);
+
+  const delayMs = 1000 / 25;
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  (async () => {
+    for (const chatId of chatIds) {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          await sendOne(chatId, message, photoPath);
+          job.sent++;
+          break;
+        } catch (error: any) {
+          const retryAfter = Number(error?.response?.body?.parameters?.retry_after);
+          if (retryAfter > 0 && attempt < 2) {
+            await sleep(retryAfter * 1000);
+            continue;
+          }
+          job.failed++;
+          break;
+        }
+      }
+      await sleep(delayMs);
+    }
+    job.done = true;
+    console.log(`Broadcast ${job.id} finished: sent=${job.sent} failed=${job.failed}`);
+    setTimeout(() => broadcastJobs.delete(job.id), 60 * 60 * 1000).unref();
+  })().catch((error) => {
+    job.done = true;
+    console.error("Broadcast failed:", error);
+  });
+  return job;
+}
+
+export function getBroadcastJob(id: string) {
+  return broadcastJobs.get(id);
+}
+
+export async function createStarsInvoiceLink(amount: number, userId: string): Promise<string> {
+  if (!bot) throw new Error("Bot not initialized");
+  return bot.createInvoiceLink(
+    `${amount} Stars`,
+    "Пополнение баланса Stars",
+    JSON.stringify({ userId, amount, type: "stars_deposit" }),
+    "",
+    "XTR",
+    [{ label: `${amount} Stars`, amount }],
+  );
+}
+
+function parsePayload(raw: string): { userId: string; amount: number; type: string } | null {
+  try {
+    const data = JSON.parse(raw);
+    if (typeof data?.userId !== "string" || !Number.isInteger(data?.amount) || data.amount <= 0 || data.type !== "stars_deposit") return null;
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * T-02: payments are credited once per charge id, enforced by a unique DB constraint (survives restarts).
+ * The handler returns false for an already-processed charge.
+ */
+export function initStarsPaymentHandlers(onPaymentSuccess: (userId: string, amount: number, chargeId: string) => Promise<boolean>) {
+  if (!bot) return;
+
+  bot.on("pre_checkout_query", async (query) => {
+    const payload = parsePayload(query.invoice_payload);
+    const valid = !!payload && query.currency === "XTR" && query.total_amount === payload.amount;
+    try {
+      await bot!.answerPreCheckoutQuery(query.id, valid, valid ? {} : { error_message: "Invalid payment, please create a new invoice." });
     } catch (error) {
       console.error("Pre-checkout query failed:", error);
     }
   });
-  
+
   bot.on("successful_payment", async (msg) => {
+    const payment = msg.successful_payment;
+    if (!payment) return;
+    const payload = parsePayload(payment.invoice_payload);
+    if (!payload || payment.currency !== "XTR") {
+      console.error("Unexpected payment payload", payment.telegram_payment_charge_id);
+      return;
+    }
     try {
-      const payment = msg.successful_payment;
-      if (!payment) return;
-      
-      const chargeId = payment.telegram_payment_charge_id;
-      
-      // Idempotency check - prevent double crediting
-      if (processedPaymentChargeIds.has(chargeId)) {
-        console.log(`Payment ${chargeId} already processed, skipping duplicate`);
-        return;
-      }
-      
-      // Mark as processed immediately to prevent race conditions
-      processedPaymentChargeIds.add(chargeId);
-      
-      const payload = JSON.parse(payment.invoice_payload);
-      const { userId, amount, type } = payload;
-      
-      if (type === "stars_deposit") {
-        await onPaymentSuccess(userId, amount, chargeId);
-        
-        await bot!.sendMessage(
-          msg.chat.id,
-          `✅ *Оплата успешна!*\n\n⭐ ${amount} Stars зачислено на ваш баланс!`,
-          { parse_mode: "Markdown" }
-        );
-        
-        console.log(`Stars deposit processed: ${amount} Stars for user ${userId}, chargeId: ${chargeId}`);
+      // Credit what was actually paid, not what the payload claims.
+      const credited = await onPaymentSuccess(payload.userId, payment.total_amount, payment.telegram_payment_charge_id);
+      if (credited) {
+        await bot!.sendMessage(msg.chat.id, `✅ <b>Оплата успешна!</b>\n\n⭐ ${payment.total_amount} Stars зачислено на ваш баланс!`, { parse_mode: "HTML" });
       }
     } catch (error) {
       console.error("Successful payment handling failed:", error);

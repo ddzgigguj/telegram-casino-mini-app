@@ -1,3 +1,4 @@
+import { secureRandom } from "../rng";
 import { Card, PokerAction, BotPlayStyle } from "@shared/schema";
 import { evaluateHand } from "./handEvaluator";
 
@@ -113,7 +114,7 @@ function calculatePotOdds(callAmount: number, pot: number): number {
 }
 
 function shouldBluff(style: BotPlayStyle, street: string, potOdds: number): boolean {
-  const random = Math.random() * 100;
+  const random = secureRandom() * 100;
   
   switch (style) {
     case "aggressive":
@@ -200,7 +201,7 @@ export function decideBotAction(
   if (canCheck) {
     const raiseChance = getRaiseFrequency(style, adjustedStrength);
     
-    if (Math.random() * 100 < raiseChance) {
+    if (secureRandom() * 100 < raiseChance) {
       const raiseSize = calculateRaiseSize(style, pot, myChipStack, bigBlind, adjustedStrength);
       if (raiseSize > bigBlind) {
         return { action: "bet", amount: raiseSize };
@@ -221,7 +222,7 @@ export function decideBotAction(
   if (adjustedStrength >= 5) {
     const raiseChance = getRaiseFrequency(style, adjustedStrength);
     
-    if (Math.random() * 100 < raiseChance && myChipStack > callAmount * 2) {
+    if (secureRandom() * 100 < raiseChance && myChipStack > callAmount * 2) {
       const raiseAmount = calculateRaiseSize(style, pot, myChipStack, bigBlind, adjustedStrength);
       return { action: "raise", amount: raiseAmount };
     }
@@ -261,7 +262,7 @@ function calculateRaiseSize(
       multiplier = 0.6;
   }
 
-  const random = 0.8 + Math.random() * 0.4;
+  const random = 0.8 + secureRandom() * 0.4;
   const baseRaise = pot * multiplier * random;
   
   const minRaise = bigBlind * 2;
@@ -297,5 +298,5 @@ export function shouldBotJoinTable(
 
 export function getBotBuyInAmount(minBuyIn: number, maxBuyIn: number): number {
   const range = maxBuyIn - minBuyIn;
-  return minBuyIn + range * (0.5 + Math.random() * 0.5);
+  return minBuyIn + range * (0.5 + secureRandom() * 0.5);
 }

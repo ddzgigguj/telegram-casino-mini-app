@@ -1,3 +1,4 @@
+import { USER_QUERY_KEY } from "@/lib/auth";
 import { createContext, useContext, useState, useEffect, useCallback } from "react";
 import { useTelegram } from "./TelegramProvider";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -47,7 +48,7 @@ export function CurrencyProvider({ children }: { children: React.ReactNode }) {
       await apiRequest("POST", `/api/users/${user.id}/preferred-currency`, { currency: newCurrency });
       setCurrencyState(newCurrency); // Only update state after successful API call
       await refetchUser();
-      queryClient.invalidateQueries({ queryKey: ["/api/users"] });
+      queryClient.invalidateQueries({ queryKey: USER_QUERY_KEY });
     } catch (error) {
       console.error("Failed to update currency preference:", error);
       setCurrencyState(previousCurrency);

@@ -1,3 +1,4 @@
+import { USER_QUERY_KEY } from "@/lib/auth";
 import { useState, useEffect, useRef } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "framer-motion";
@@ -7,6 +8,7 @@ import { useLanguage } from "./LanguageProvider";
 import { useTelegram } from "./TelegramProvider";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
+import { DAILY_WHEEL_SEGMENTS } from "@shared/schema";
 
 interface DailyWheelProps {
   odejs: string;
@@ -20,18 +22,8 @@ interface WheelStatus {
   nextSpinAt: string | null;
 }
 
-// Wheel segments with consistent prizes (must match server)
-// Segment index 0 = top segment (where pointer is)
-const WHEEL_SEGMENTS = [
-  { prize: 12, label: "$12.00", color: "#8b5cf6", isJackpot: false },    // 0 - Purple
-  { prize: 0.60, label: "$0.60", color: "#3b82f6", isJackpot: false },   // 1 - Blue
-  { prize: 0.12, label: "$0.12", color: "#ec4899", isJackpot: false },   // 2 - Pink
-  { prize: 0, label: "$0", color: "#374151", isJackpot: false },         // 3 - Gray (gift box)
-  { prize: 3, label: "$3.00", color: "#3b82f6", isJackpot: false },      // 4 - Blue
-  { prize: 0.30, label: "$0.30", color: "#ec4899", isJackpot: false },   // 5 - Pink
-  { prize: 0.60, label: "$0.60", color: "#8b5cf6", isJackpot: false },   // 6 - Purple
-  { prize: 0, label: "$0", color: "#374151", isJackpot: false },         // 7 - Gray (gift box)
-];
+// One shared list of segments for the server draw and the wheel drawing (segment 0 = top)
+const WHEEL_SEGMENTS = DAILY_WHEEL_SEGMENTS.map((segment) => ({ ...segment, isJackpot: false }));
 
 export function DailyWheel({ odejs, isOpen, onClose, onBalanceUpdate }: DailyWheelProps) {
   const { language } = useLanguage();
@@ -97,7 +89,7 @@ export function DailyWheel({ odejs, isOpen, onClose, onBalanceUpdate }: DailyWhe
           }
 
           refetchStatus();
-          queryClient.invalidateQueries({ queryKey: ["/api/user"] });
+          queryClient.invalidateQueries({ queryKey: USER_QUERY_KEY });
         }, 4000);
       }
     },

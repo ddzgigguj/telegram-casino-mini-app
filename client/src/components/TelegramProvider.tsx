@@ -1,6 +1,7 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
+import { USER_QUERY_KEY, getAuthToken, setAuthToken } from "@/lib/auth";
 import type { User } from "@shared/schema";
 
 interface TelegramUser {
@@ -23,6 +24,8 @@ interface TelegramTheme {
   secondaryBgColor: string;
 }
 
+type AuthStatus = "pending" | "authenticated" | "unauthenticated";
+
 interface TelegramContextType {
   telegramUser: TelegramUser | null;
   user: User | null;
@@ -30,11 +33,13 @@ interface TelegramContextType {
   isReady: boolean;
   isTelegram: boolean;
   isLoading: boolean;
+  authStatus: AuthStatus;
   hapticFeedback: (type: "light" | "medium" | "heavy" | "rigid" | "soft") => void;
   showAlert: (message: string) => void;
   showConfirm: (message: string) => Promise<boolean>;
   expand: () => void;
   close: () => void;
+  /** Local display update only; the server is the source of truth for balances (A-02). */
   updateBalance: (newBalance: number) => void;
   refetchUser: () => void;
   showBackButton: (onClick: () => void) => void;
@@ -43,6 +48,7 @@ interface TelegramContextType {
   hideMainButton: () => void;
   setMainButtonLoading: (loading: boolean) => void;
   shareGameResult: (text: string) => void;
+  /** Local development only (A-06): signs in as another dev account via /api/auth/dev. */
   switchDevAccount: (username: string) => void;
 }
 
@@ -64,6 +70,7 @@ const TelegramContext = createContext<TelegramContextType>({
   isReady: false,
   isTelegram: false,
   isLoading: true,
+  authStatus: "pending",
   hapticFeedback: () => {},
   showAlert: () => {},
   showConfirm: async () => false,
@@ -84,38 +91,46 @@ export function useTelegram() {
   return useContext(TelegramContext);
 }
 
-interface TelegramProviderProps {
-  children: ReactNode;
+const DEV_USERNAME_KEY = "dev_telegram_username";
+
+function getWebApp(): any {
+  return (window as any).Telegram?.WebApp;
 }
 
-export function TelegramProvider({ children }: TelegramProviderProps) {
+export function TelegramProvider({ children }: { children: ReactNode }) {
   const [telegramUser, setTelegramUser] = useState<TelegramUser | null>(null);
   const [theme, setTheme] = useState<TelegramTheme>(defaultTheme);
   const [isReady, setIsReady] = useState(false);
   const [isTelegram, setIsTelegram] = useState(false);
+  const [authStatus, setAuthStatus] = useState<AuthStatus>("pending");
   const queryClient = useQueryClient();
 
-  // Initialize Telegram WebApp
+  const signIn = useCallback(async (endpoint: string, body: unknown) => {
+    try {
+      const res = await apiRequest("POST", endpoint, body);
+      const data = (await res.json()) as { token: string; user: User };
+      setAuthToken(data.token);
+      queryClient.setQueryData(USER_QUERY_KEY, data.user);
+      setAuthStatus("authenticated");
+    } catch (error) {
+      console.error("Sign-in failed:", error);
+      setAuthToken(null);
+      setAuthStatus("unauthenticated");
+    }
+  }, [queryClient]);
+
   useEffect(() => {
-    const tg = (window as any).Telegram?.WebApp;
-    
-    if (tg) {
+    const tg = getWebApp();
+    const initData: string | undefined = tg?.initData;
+
+    if (tg && initData) {
       setIsTelegram(true);
-      
       tg.ready();
       tg.expand();
-      
-      // Get user from Telegram - NO guest fallback allowed
-      if (tg.initDataUnsafe?.user) {
-        setTelegramUser(tg.initDataUnsafe.user);
-      } else {
-        // No valid Telegram user - don't create guest
-        console.log("No initDataUnsafe.user, Telegram authentication required");
-        setTelegramUser(null);
-      }
-      
+      if (tg.initDataUnsafe?.user) setTelegramUser(tg.initDataUnsafe.user);
+
       const updateTheme = () => {
-        const newTheme: TelegramTheme = {
+        const next: TelegramTheme = {
           colorScheme: tg.colorScheme || "dark",
           bgColor: tg.themeParams?.bg_color || defaultTheme.bgColor,
           textColor: tg.themeParams?.text_color || defaultTheme.textColor,
@@ -125,158 +140,87 @@ export function TelegramProvider({ children }: TelegramProviderProps) {
           buttonTextColor: tg.themeParams?.button_text_color || defaultTheme.buttonTextColor,
           secondaryBgColor: tg.themeParams?.secondary_bg_color || defaultTheme.secondaryBgColor,
         };
-        setTheme(newTheme);
-        
-        if (newTheme.colorScheme === "light") {
-          document.documentElement.classList.add("light");
-          document.documentElement.classList.remove("dark");
-        } else {
-          document.documentElement.classList.add("dark");
-          document.documentElement.classList.remove("light");
-        }
+        setTheme(next);
+        document.documentElement.classList.toggle("light", next.colorScheme === "light");
+        document.documentElement.classList.toggle("dark", next.colorScheme !== "light");
       };
-      
       updateTheme();
       tg.onEvent("themeChanged", updateTheme);
-      
       try {
         tg.setHeaderColor(tg.themeParams?.bg_color || "#111827");
         tg.setBackgroundColor(tg.themeParams?.bg_color || "#111827");
-      } catch (e) {
-        // Ignore if not supported
+      } catch {
+        /* not supported */
       }
-      
-      setIsReady(true);
-      
-      return () => {
-        tg.offEvent("themeChanged", updateTheme);
-      };
+
+      // A-01: the server verifies the signed initData and issues a session token.
+      signIn("/api/auth/telegram", { initData }).finally(() => setIsReady(true));
+      return () => tg.offEvent("themeChanged", updateTheme);
+    }
+
+    document.documentElement.classList.add("dark");
+    document.documentElement.classList.remove("light");
+
+    // Outside Telegram: only local development builds may use a dev account (A-06).
+    if (import.meta.env.DEV) {
+      const username = localStorage.getItem(DEV_USERNAME_KEY) || "dev_player";
+      setTelegramUser({ id: 0, first_name: username, username });
+      signIn("/api/auth/dev", { username }).finally(() => setIsReady(true));
     } else {
-      // Development mode - check localStorage for saved dev account
-      const savedUsername = localStorage.getItem("dev_telegram_username");
-      const savedName = localStorage.getItem("dev_telegram_name");
-      
-      if (savedUsername) {
-        // Use saved dev account
-        setTelegramUser({
-          id: Math.abs(savedUsername.split("").reduce((a, c) => a + c.charCodeAt(0), 0) * 12345),
-          first_name: savedName || savedUsername,
-          last_name: "",
-          username: savedUsername,
-        });
-      } else {
-        // Default to admin account
-        setTelegramUser({
-          id: 123456789,
-          first_name: "Admin",
-          last_name: "",
-          username: "Nahalist",
-        });
-      }
-      // Force dark mode in demo
-      document.documentElement.classList.add("dark");
-      document.documentElement.classList.remove("light");
+      setAuthStatus("unauthenticated");
       setIsReady(true);
     }
-  }, []);
+  }, [signIn]);
 
-  // Sync user with backend - auto-refresh every 10 seconds for balance sync
-  const { data: user, isLoading: userLoading, refetch: refetchUser } = useQuery<User>({
-    queryKey: ["/api/users/telegram", telegramUser?.id],
+  const { data: user, isLoading: userLoading, refetch } = useQuery<User>({
+    queryKey: USER_QUERY_KEY,
     queryFn: async () => {
-      if (!telegramUser) throw new Error("No telegram user");
-      const response = await apiRequest("POST", "/api/users/telegram", {
-        telegramId: telegramUser.id.toString(),
-        username: telegramUser.username,
-        firstName: telegramUser.first_name,
-        lastName: telegramUser.last_name,
-        photoUrl: telegramUser.photo_url,
-      });
-      return response.json();
+      const res = await apiRequest("GET", "/api/auth/me");
+      return res.json();
     },
-    enabled: !!telegramUser && isReady,
-    staleTime: 5000, // Consider stale after 5 seconds
-    refetchInterval: 10000, // Auto-refresh every 10 seconds for balance sync
-    refetchOnWindowFocus: true, // Refresh when user returns to app
+    enabled: authStatus === "authenticated" && !!getAuthToken(),
+    staleTime: 5000,
+    refetchInterval: 10000,
+    refetchOnWindowFocus: true,
   });
 
-  // Send heartbeat to track user activity
   useEffect(() => {
     if (!user?.id) return;
-    
     const sendHeartbeat = () => {
       fetch(`/api/users/${user.id}/heartbeat`, { method: "POST" }).catch(() => {});
     };
-    
     sendHeartbeat();
     const interval = setInterval(sendHeartbeat, 60000);
-    
     return () => clearInterval(interval);
   }, [user?.id]);
 
-  // Update balance mutation
-  const updateBalanceMutation = useMutation({
-    mutationFn: async (newBalance: number) => {
-      if (!user) throw new Error("No user");
-      const response = await apiRequest("PATCH", `/api/users/${user.id}/balance`, {
-        balance: newBalance,
-      });
-      return response.json();
-    },
-    onSuccess: (updatedUser) => {
-      queryClient.setQueryData(["/api/users/telegram", telegramUser?.id], updatedUser);
-    },
-  });
-
   const updateBalance = (newBalance: number) => {
-    updateBalanceMutation.mutate(newBalance);
+    queryClient.setQueryData<User>(USER_QUERY_KEY, (prev) => (prev ? { ...prev, balance: newBalance } : prev));
+    queryClient.invalidateQueries({ queryKey: USER_QUERY_KEY });
   };
 
   const hapticFeedback = (type: "light" | "medium" | "heavy" | "rigid" | "soft") => {
-    const tg = (window as any).Telegram?.WebApp;
-    if (tg?.HapticFeedback) {
-      tg.HapticFeedback.impactOccurred(type);
-    }
+    getWebApp()?.HapticFeedback?.impactOccurred(type);
   };
 
   const showAlert = (message: string) => {
-    const tg = (window as any).Telegram?.WebApp;
-    if (tg?.showAlert) {
-      tg.showAlert(message);
-    } else {
-      alert(message);
-    }
+    const tg = getWebApp();
+    if (tg?.showAlert) tg.showAlert(message);
+    else alert(message);
   };
 
-  const showConfirm = (message: string): Promise<boolean> => {
-    return new Promise((resolve) => {
-      const tg = (window as any).Telegram?.WebApp;
-      if (tg?.showConfirm) {
-        tg.showConfirm(message, (confirmed: boolean) => {
-          resolve(confirmed);
-        });
-      } else {
-        resolve(window.confirm(message));
-      }
+  const showConfirm = (message: string): Promise<boolean> =>
+    new Promise((resolve) => {
+      const tg = getWebApp();
+      if (tg?.showConfirm) tg.showConfirm(message, (ok: boolean) => resolve(ok));
+      else resolve(window.confirm(message));
     });
-  };
 
-  const expand = () => {
-    const tg = (window as any).Telegram?.WebApp;
-    if (tg?.expand) {
-      tg.expand();
-    }
-  };
-
-  const close = () => {
-    const tg = (window as any).Telegram?.WebApp;
-    if (tg?.close) {
-      tg.close();
-    }
-  };
+  const expand = () => getWebApp()?.expand?.();
+  const close = () => getWebApp()?.close?.();
 
   const showBackButton = (onClick: () => void) => {
-    const tg = (window as any).Telegram?.WebApp;
+    const tg = getWebApp();
     if (tg?.BackButton) {
       tg.BackButton.show();
       tg.BackButton.onClick(onClick);
@@ -284,7 +228,7 @@ export function TelegramProvider({ children }: TelegramProviderProps) {
   };
 
   const hideBackButton = () => {
-    const tg = (window as any).Telegram?.WebApp;
+    const tg = getWebApp();
     if (tg?.BackButton) {
       tg.BackButton.hide();
       tg.BackButton.offClick();
@@ -292,7 +236,7 @@ export function TelegramProvider({ children }: TelegramProviderProps) {
   };
 
   const showMainButton = (text: string, onClick: () => void) => {
-    const tg = (window as any).Telegram?.WebApp;
+    const tg = getWebApp();
     if (tg?.MainButton) {
       tg.MainButton.setText(text);
       tg.MainButton.show();
@@ -301,7 +245,7 @@ export function TelegramProvider({ children }: TelegramProviderProps) {
   };
 
   const hideMainButton = () => {
-    const tg = (window as any).Telegram?.WebApp;
+    const tg = getWebApp();
     if (tg?.MainButton) {
       tg.MainButton.hide();
       tg.MainButton.offClick();
@@ -309,55 +253,30 @@ export function TelegramProvider({ children }: TelegramProviderProps) {
   };
 
   const setMainButtonLoading = (loading: boolean) => {
-    const tg = (window as any).Telegram?.WebApp;
+    const tg = getWebApp();
     if (tg?.MainButton) {
-      if (loading) {
-        tg.MainButton.showProgress();
-      } else {
-        tg.MainButton.hideProgress();
-      }
+      if (loading) tg.MainButton.showProgress();
+      else tg.MainButton.hideProgress();
     }
   };
 
   const shareGameResult = (text: string) => {
-    const tg = (window as any).Telegram?.WebApp;
-    if (tg?.switchInlineQuery) {
-      tg.switchInlineQuery(text, ["users", "groups", "channels"]);
-    } else if (navigator.share) {
-      navigator.share({ text });
-    } else {
+    const tg = getWebApp();
+    if (tg?.switchInlineQuery) tg.switchInlineQuery(text, ["users", "groups", "channels"]);
+    else if (navigator.share) navigator.share({ text });
+    else {
       navigator.clipboard?.writeText(text);
       showAlert("Result copied to clipboard!");
     }
   };
 
   const switchDevAccount = (username: string) => {
-    if (isTelegram) return; // Only works in dev mode
-    
-    if (!username.trim()) {
-      // Clear and reset to admin
-      localStorage.removeItem("dev_telegram_username");
-      localStorage.removeItem("dev_telegram_name");
-      setTelegramUser({
-        id: 123456789,
-        first_name: "Admin",
-        last_name: "",
-        username: "Nahalist",
-      });
-    } else {
-      // Set new dev account
-      const cleanUsername = username.replace("@", "").trim();
-      localStorage.setItem("dev_telegram_username", cleanUsername);
-      localStorage.setItem("dev_telegram_name", cleanUsername);
-      setTelegramUser({
-        id: Math.abs(cleanUsername.split("").reduce((a, c) => a + c.charCodeAt(0), 0) * 12345),
-        first_name: cleanUsername,
-        last_name: "",
-        username: cleanUsername,
-      });
-    }
-    // Invalidate user query to force refetch
-    queryClient.invalidateQueries({ queryKey: ["/api/users/telegram"] });
+    if (isTelegram || !import.meta.env.DEV) return;
+    const clean = username.replace("@", "").trim() || "dev_player";
+    localStorage.setItem(DEV_USERNAME_KEY, clean);
+    setTelegramUser({ id: 0, first_name: clean, username: clean });
+    setAuthStatus("pending");
+    signIn("/api/auth/dev", { username: clean });
   };
 
   return (
@@ -368,14 +287,15 @@ export function TelegramProvider({ children }: TelegramProviderProps) {
         theme,
         isReady,
         isTelegram,
-        isLoading: userLoading,
+        isLoading: authStatus === "pending" || (authStatus === "authenticated" && userLoading),
+        authStatus,
         hapticFeedback,
         showAlert,
         showConfirm,
         expand,
         close,
         updateBalance,
-        refetchUser: () => refetchUser(),
+        refetchUser: () => { refetch(); },
         showBackButton,
         hideBackButton,
         showMainButton,

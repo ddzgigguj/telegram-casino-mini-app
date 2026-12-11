@@ -14,7 +14,7 @@ interface GameInstructions {
   tips: { ru: string[]; en: string[] };
 }
 
-const gameInstructions: Record<GameType, GameInstructions> = {
+const gameInstructions: Partial<Record<GameType | "slots", GameInstructions>> = {
   crash: {
     title: { ru: "Краш", en: "Crash" },
     rules: {
@@ -214,6 +214,7 @@ export function GameHelp({ gameType }: GameHelpProps) {
   const { language, t } = useLanguage();
   
   const instructions = gameInstructions[gameType];
+  const lang: "ru" | "en" = language === "ru" ? "ru" : "en";
   if (!instructions) return null;
 
   return (
@@ -233,7 +234,7 @@ export function GameHelp({ gameType }: GameHelpProps) {
           <div className="w-full max-w-md bg-gray-900 border border-emerald-500/30 rounded-2xl p-4 max-h-[80vh] overflow-y-auto">
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-xl font-bold text-emerald-400">
-                {instructions.title[language]}
+                {instructions.title[lang]}
               </h2>
               <Button
                 size="icon"
@@ -252,7 +253,7 @@ export function GameHelp({ gameType }: GameHelpProps) {
                   {t("rules")}
                 </h3>
                 <ul className="space-y-1.5">
-                  {instructions.rules[language].map((rule, index) => (
+                  {instructions.rules[lang].map((rule, index) => (
                     <li key={index} className="text-sm text-white/80">
                       {rule}
                     </li>
@@ -265,7 +266,7 @@ export function GameHelp({ gameType }: GameHelpProps) {
                   💡 {language === "ru" ? "Советы" : "Tips"}
                 </h3>
                 <ul className="space-y-1">
-                  {instructions.tips[language].map((tip, index) => (
+                  {instructions.tips[lang].map((tip, index) => (
                     <li key={index} className="text-sm text-white/60">
                       • {tip}
                     </li>

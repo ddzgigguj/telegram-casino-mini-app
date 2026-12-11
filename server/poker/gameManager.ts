@@ -55,7 +55,8 @@ interface ActiveHand {
   smallBlind: number;
   bigBlind: number;
   rakePercent: number;
-  rakeCap: number;
+  rakeCap: number; // max rake per hand, in big blinds
+  maxSeats: number;
   rake: number;
   actionTimeout: NodeJS.Timeout | null;
   actionDeadline: number; // Unix timestamp when current player's turn expires
@@ -72,6 +73,22 @@ const SIT_OUT_KICK_SECONDS = 240; // 4 minutes - kick player after sitting out t
 const SHOWDOWN_DISPLAY_SECONDS = 5; // Time to show winner and allow card reveals
 const RUN_IT_TWICE_VOTE_SECONDS = 8; // Time for players to vote on run-it-twice
 const DISCONNECT_GRACE_SECONDS = 20; // Grace period before turn timer starts for disconnected players
+
+const round2 = (value: number) => Math.round(value * 100) / 100;
+
+export interface HandRecord {
+  tableId: string;
+  handNumber: number;
+  smallBlind: number;
+  bigBlind: number;
+  pot: number;
+  rake: number;
+  communityCards: Card[];
+  winners: Array<{ seatNumber: number; odejs: string; amountWon: number }>;
+  dealerSeat: number;
+}
+
+export type HandCompleteCallback = (record: HandRecord, stacks: Array<{ odejs: string; seatNumber: number; chipStack: number }>) => void;
 
 export interface TableSnapshot {
   tableId: string;
@@ -97,18 +114,24 @@ export class PokerTableManager {
   private pausedTurnTimers: Map<string, { tableId: string; seatNumber: number; remainingTime: number; graceConsumed: boolean }> = new Map(); // odejs -> paused timer info
   private totalRakeCollected: number = 0; // Total rake collected across all tables
   private onStateChange: (tableId: string, state: PokerGameState) => void;
-  private onBalanceChange: (odejs: string, amount: number) => void;
+  // Called when a player leaves the table with chips (the caller deactivates the seat and credits once).
+  private onBalanceChange: (odejs: string, amount: number, tableId: string) => void;
+  private onHandComplete?: HandCompleteCallback;
   private onPlayerKicked: (tableId: string, odejs: string, seatNumber: number) => void;
   private onBotTurn?: (tableId: string, seatNumber: number, state: PokerGameState) => void;
 
   constructor(
     onStateChange: (tableId: string, state: PokerGameState) => void,
-    onBalanceChange: (odejs: string, amount: number) => void,
+    onBalanceChange: (odejs: string, amount: number, tableId: string) => void,
     onPlayerKicked?: (tableId: string, odejs: string, seatNumber: number) => void
   ) {
     this.onStateChange = onStateChange;
     this.onBalanceChange = onBalanceChange;
     this.onPlayerKicked = onPlayerKicked || (() => {});
+  }
+
+  setHandCompleteCallback(callback: HandCompleteCallback): void {
+    this.onHandComplete = callback;
   }
 
   setBotTurnCallback(callback: (tableId: string, seatNumber: number, state: PokerGameState) => void): void {
@@ -146,8 +169,11 @@ export class PokerTableManager {
     return this.totalRakeCollected;
   }
 
-  getOrCreateTable(tableId: string, smallBlind: number, bigBlind: number, rakePercent: number, rakeCap: number): ActiveHand {
+  getOrCreateTable(tableId: string, smallBlind: number, bigBlind: number, rakePercent: number, rakeCap: number, maxSeats: number = 9): ActiveHand {
     let hand = this.tables.get(tableId);
+    if (hand) {
+      hand.maxSeats = maxSeats;
+    }
     if (!hand) {
       hand = {
         tableId,
@@ -170,6 +196,7 @@ export class PokerTableManager {
         bigBlind,
         rakePercent,
         rakeCap,
+        maxSeats,
         rake: 0,
         actionTimeout: null,
         actionDeadline: 0,
@@ -191,7 +218,7 @@ export class PokerTableManager {
     }
 
     // Validate seat number is within bounds
-    if (player.seatNumber < 0 || player.seatNumber >= 9) {
+    if (!Number.isInteger(player.seatNumber) || player.seatNumber < 0 || player.seatNumber >= hand.maxSeats) {
       console.log(`[PokerTable] Invalid seat number ${player.seatNumber}`);
       return false;
     }
@@ -270,7 +297,7 @@ export class PokerTableManager {
       // If it was this player's turn, move to next player
       if (hand.currentTurn === seatNumber) {
         this.moveToNextPlayer(hand);
-        if (hand.currentTurn) {
+        if (hand.currentTurn !== null) {
           this.startTurnTimer(tableId);
         } else if (this.isStreetComplete(hand)) {
           this.advanceStreet(hand);
@@ -281,9 +308,8 @@ export class PokerTableManager {
     }
 
     // Return chips to player balance
-    if (player.chipStack > 0) {
-      this.onBalanceChange(player.odejs, player.chipStack);
-    }
+    // Return chips to player balance (also deactivates the DB seat when the stack is 0)
+    this.onBalanceChange(player.odejs, player.chipStack, tableId);
 
     // Clean up disconnected state
     this.cleanupDisconnectedState(player.odejs);
@@ -302,9 +328,7 @@ export class PokerTableManager {
     hand.currentTurn = null;
 
     // Return chips to leaving player
-    if (chipStack > 0) {
-      this.onBalanceChange(odejs, chipStack);
-    }
+    this.onBalanceChange(odejs, chipStack, tableId);
 
     // Clean up disconnected state
     this.cleanupDisconnectedState(odejs);
@@ -425,9 +449,7 @@ export class PokerTableManager {
           this.cleanupDisconnectedState(odejs);
           
           // Return chips to balance
-          if (player.chipStack > 0) {
-            this.onBalanceChange(player.odejs, player.chipStack);
-          }
+          this.onBalanceChange(player.odejs, player.chipStack, tableId);
           hand.players.delete(seatNumber);
           this.broadcastState(tableId);
         }
@@ -655,32 +677,34 @@ export class PokerTableManager {
     const odejs = player.odejs;
     const chips = player.chipStack;
 
-    // Clear any kick timers
-    this.clearZeroStackTimer(tableId, seatNumber);
-    this.clearSitOutKickTimer(tableId, seatNumber);
-    
-    // Clean up disconnected state
-    this.cleanupDisconnectedState(odejs);
-
-    // If in active hand, fold them first
-    if (hand.status !== "waiting" && !player.isFolded) {
-      player.isFolded = true;
-    }
-
-    // Remove player
-    hand.players.delete(seatNumber);
-
-    // Return chips to balance
-    if (chips > 0) {
-      this.onBalanceChange(odejs, chips);
-    }
-
-    this.broadcastState(tableId);
-    
-    // Notify about kick
+    // P-06: same path as a normal leave: fold, award the pot / advance the turn, cash out.
+    this.removePlayer(tableId, seatNumber);
     this.onPlayerKicked(tableId, odejs, seatNumber);
 
     return { odejs, chips };
+  }
+
+  /** Removes the player with this user id (if seated); returns the stack that was cashed out. */
+  removePlayerByUser(tableId: string, odejs: string): { seatNumber: number; chipStack: number } | null {
+    const hand = this.tables.get(tableId);
+    if (!hand) return null;
+    for (const [seatNumber, player] of Array.from(hand.players.entries())) {
+      if (player.odejs === odejs) {
+        const chipStack = player.chipStack;
+        this.removePlayer(tableId, seatNumber);
+        return { seatNumber, chipStack };
+      }
+    }
+    return null;
+  }
+
+  getPlayerStack(tableId: string, odejs: string): number | null {
+    const hand = this.tables.get(tableId);
+    if (!hand) return null;
+    for (const player of Array.from(hand.players.values())) {
+      if (player.odejs === odejs) return player.chipStack;
+    }
+    return null;
   }
 
   // Admin: Close table - kick all players and return chips
@@ -693,17 +717,20 @@ export class PokerTableManager {
     // Clear turn timer
     this.clearTurnTimer(hand);
 
-    // Kick all players and return their chips
+    if (hand.runItTwice?.timeout) clearTimeout(hand.runItTwice.timeout);
+    hand.runItTwice = undefined;
+    const handInProgress = hand.status !== "waiting" && hand.status !== "showdown";
+
+    // P-02: an interrupted hand is cancelled: everyone gets back what they put into the pot.
     for (const [seatNumber, player] of Array.from(hand.players.entries())) {
       this.clearZeroStackTimer(tableId, seatNumber);
       this.clearSitOutKickTimer(tableId, seatNumber);
       this.cleanupDisconnectedState(player.odejs);
-      
-      if (player.chipStack > 0) {
-        this.onBalanceChange(player.odejs, player.chipStack);
-      }
-      
-      kicked.push({ odejs: player.odejs, chips: player.chipStack });
+
+      const chips = round2(player.chipStack + (handInProgress ? player.totalBetInHand : 0));
+      this.onBalanceChange(player.odejs, chips, tableId);
+
+      kicked.push({ odejs: player.odejs, chips });
       this.onPlayerKicked(tableId, player.odejs, seatNumber);
     }
 
@@ -1249,190 +1276,163 @@ export class PokerTableManager {
     this.endHand(hand.tableId);
   }
 
-  // Run-it-twice: Determine winners for both boards and split pot
+  // Run-it-twice: both boards share the same side pots; each pot is split in half between the boards.
   private determineWinnersTwoBoards(hand: ActiveHand): void {
-    const contenders = Array.from(hand.players.entries())
-      .filter(([_, p]) => !p.isFolded);
-    
-    if (contenders.length === 0) return;
-    
-    // Calculate rake once on total pot
-    const potBeforeRake = hand.pot;
-    const rakeAmount = Math.min(potBeforeRake * (hand.rakePercent / 100), hand.rakeCap);
-    hand.rake = rakeAmount;
-    this.totalRakeCollected += rakeAmount;
-    
-    // Split pot (after rake) between two boards
-    const potAfterRake = potBeforeRake - rakeAmount;
-    const halfPot = potAfterRake / 2;
-    
-    // Evaluate board 1
-    const board1Results = contenders.map(([seat, player]) => ({
-      seat,
-      player,
-      handResult: evaluateHand(player.holeCards, hand.communityCards),
-    })).sort((a, b) => -compareHands(a.handResult, b.handResult));
-    
-    // Evaluate board 2
-    const board2Results = contenders.map(([seat, player]) => ({
-      seat,
-      player,
-      handResult: evaluateHand(player.holeCards, hand.communityCards2!),
-    })).sort((a, b) => -compareHands(a.handResult, b.handResult));
-    
-    // Determine winners and distribute chips for board 1
-    const winner1 = board1Results[0];
-    winner1.player.chipStack += halfPot;
-    this.onBalanceChange(winner1.player.odejs, halfPot);
-    
-    hand.winners = [{
-      seatNumber: winner1.seat,
-      odejs: winner1.player.odejs,
-      username: winner1.player.username,
-      holeCards: winner1.player.holeCards,
-      handDescription: winner1.handResult.description,
-      amountWon: halfPot
-    }];
-    
-    // Determine winners and distribute chips for board 2
-    const winner2 = board2Results[0];
-    winner2.player.chipStack += halfPot;
-    this.onBalanceChange(winner2.player.odejs, halfPot);
-    
-    hand.winners2 = [{
-      seatNumber: winner2.seat,
-      odejs: winner2.player.odejs,
-      username: winner2.player.username,
-      holeCards: winner2.player.holeCards,
-      handDescription: winner2.handResult.description,
-      amountWon: halfPot
-    }];
-    
-    console.log(`[PokerTable] Run-it-twice results: Board 1 winner: ${winner1.player.username} ($${halfPot.toFixed(2)}), Board 2 winner: ${winner2.player.username} ($${halfPot.toFixed(2)})`);
-    
-    hand.showdownDeadline = Date.now() + SHOWDOWN_DISPLAY_SECONDS * 1000;
+    this.settleShowdown(hand, [hand.communityCards, hand.communityCards2 || hand.communityCards]);
     hand.runItTwice = undefined;
   }
 
   private determineWinners(hand: ActiveHand): void {
-    const contenders = Array.from(hand.players.entries())
-      .filter(([_, p]) => !p.isFolded)
-      .map(([seat, player]) => ({
-        seat,
-        player,
-        handResult: evaluateHand(player.holeCards, hand.communityCards),
-        totalBetInHand: player.totalBetInHand
-      }))
-      .sort((a, b) => -compareHands(a.handResult, b.handResult));
+    this.settleShowdown(hand, [hand.communityCards]);
+  }
 
+  /** "No flop, no drop": rake only once the flop was dealt; cap is expressed in big blinds. */
+  private computeRake(hand: ActiveHand): number {
+    if (hand.communityCards.length < 3 || hand.rakePercent <= 0) return 0;
+    const cap = hand.rakeCap > 0 ? hand.rakeCap * hand.bigBlind : Infinity;
+    return round2(Math.min(hand.pot * (hand.rakePercent / 100), cap));
+  }
+
+  /** The part of the biggest bet that nobody called goes back to its owner before the pot is awarded. */
+  private returnUncalledBet(hand: ActiveHand): void {
+    const players = Array.from(hand.players.values()).sort((a, b) => b.totalBetInHand - a.totalBetInHand);
+    if (players.length < 2) return;
+    const [top, second] = players;
+    const excess = round2(top.totalBetInHand - second.totalBetInHand);
+    if (excess > 0 && !top.isFolded) {
+      top.chipStack = round2(top.chipStack + excess);
+      top.totalBetInHand = round2(top.totalBetInHand - excess);
+      hand.pot = round2(hand.pot - excess);
+    }
+  }
+
+  /** Seats ordered clockwise starting left of the dealer (odd cents go to the first winner in this order). */
+  private seatsFromDealer(hand: ActiveHand, seats: number[]): number[] {
+    const max = hand.maxSeats || 9;
+    return [...seats].sort((a, b) => ((a - hand.dealerSeat - 1 + max) % max) - ((b - hand.dealerSeat - 1 + max) % max));
+  }
+
+  private buildSidePots(hand: ActiveHand): Array<{ amount: number; eligibleSeats: number[] }> {
+    const contenders = Array.from(hand.players.entries()).filter(([, p]) => !p.isFolded);
+    const levels = Array.from(new Set(contenders.map(([, p]) => p.totalBetInHand))).sort((a, b) => a - b);
+    const everyone = Array.from(hand.players.values());
+    const pots: Array<{ amount: number; eligibleSeats: number[] }> = [];
+    let previous = 0;
+    for (const level of levels) {
+      if (level <= previous) continue;
+      const amount = everyone.reduce((sum, p) => sum + Math.max(0, Math.min(p.totalBetInHand, level) - previous), 0);
+      const eligibleSeats = contenders.filter(([, p]) => p.totalBetInHand >= level).map(([seat]) => seat);
+      if (amount > 0) pots.push({ amount: round2(amount), eligibleSeats });
+      previous = level;
+    }
+    // Chips from players who already left the table are still in hand.pot: they go to the main pot.
+    const accounted = pots.reduce((sum, p) => sum + p.amount, 0);
+    const leftover = round2(hand.pot - accounted);
+    if (pots.length === 0) {
+      pots.push({ amount: round2(hand.pot), eligibleSeats: contenders.map(([seat]) => seat) });
+    } else if (leftover > 0) {
+      pots[0].amount = round2(pots[0].amount + leftover);
+    }
+    return pots;
+  }
+
+  /** P-01/P-02 of the audit: split pots on ties, side pots per board, rake rounded to cents. */
+  private settleShowdown(hand: ActiveHand, boards: Card[][]): void {
+    const contenders = Array.from(hand.players.entries()).filter(([, p]) => !p.isFolded);
     if (contenders.length === 0) return;
 
-    // Calculate rake on total pot
-    const potBeforeRake = hand.pot;
-    const rakeAmount = Math.min(potBeforeRake * (hand.rakePercent / 100), hand.rakeCap);
+    this.returnUncalledBet(hand);
+    const rakeAmount = this.computeRake(hand);
     hand.rake = rakeAmount;
-    this.totalRakeCollected += rakeAmount;
+    this.totalRakeCollected = round2(this.totalRakeCollected + rakeAmount);
 
-    // Build side pots based on all-in amounts
-    // Get all unique bet levels from players who went all-in
-    const allPlayers = Array.from(hand.players.entries())
-      .filter(([_, p]) => !p.isFolded)
-      .map(([seat, player]) => ({
-        seat,
-        player,
-        totalBet: player.totalBetInHand,
-        isAllIn: player.isAllIn
-      }))
-      .sort((a, b) => a.totalBet - b.totalBet);
+    const pots = this.buildSidePots(hand);
+    const totalPot = pots.reduce((sum, p) => sum + p.amount, 0);
+    let rakeLeft = rakeAmount;
+    const winnersPerBoard: WinnerInfo[][] = boards.map(() => []);
+    const evaluations = boards.map((board) => new Map(contenders.map(([seat, p]) => [seat, evaluateHand(p.holeCards, board)])));
 
-    // Calculate side pots
-    interface SidePot {
-      amount: number;
-      eligibleSeats: number[];
-    }
-    
-    const sidePots: SidePot[] = [];
-    let previousLevel = 0;
-    
-    for (let i = 0; i < allPlayers.length; i++) {
-      const currentLevel = allPlayers[i].totalBet;
-      if (currentLevel > previousLevel) {
-        const potContribution = (currentLevel - previousLevel) * (allPlayers.length - i);
-        const eligibleSeats = allPlayers.slice(i).map(p => p.seat);
-        
-        // Include folded players' contributions to this pot level
-        const foldedContribution = Array.from(hand.players.entries())
-          .filter(([_, p]) => p.isFolded)
-          .reduce((sum, [_, p]) => {
-            const contribution = Math.min(p.totalBetInHand, currentLevel) - Math.min(p.totalBetInHand, previousLevel);
-            return sum + Math.max(0, contribution);
-          }, 0);
-        
-        sidePots.push({
-          amount: potContribution + foldedContribution,
-          eligibleSeats
-        });
-        previousLevel = currentLevel;
-      }
-    }
+    pots.forEach((pot, potIndex) => {
+      const potRake = potIndex === pots.length - 1 ? rakeLeft : round2(totalPot > 0 ? (pot.amount / totalPot) * rakeAmount : 0);
+      rakeLeft = round2(rakeLeft - potRake);
+      const net = round2(pot.amount - potRake);
+      const perBoardBase = Math.floor((net / boards.length) * 100) / 100;
 
-    // If no side pots created, use single pot
-    if (sidePots.length === 0) {
-      sidePots.push({
-        amount: hand.pot,
-        eligibleSeats: contenders.map(c => c.seat)
+      boards.forEach((_, boardIndex) => {
+        const boardShare = boardIndex === 0 ? round2(net - perBoardBase * (boards.length - 1)) : perBoardBase;
+        const results = evaluations[boardIndex];
+        let best: ReturnType<typeof evaluateHand> | null = null;
+        for (const seat of pot.eligibleSeats) {
+          const r = results.get(seat)!;
+          if (!best || compareHands(r, best) > 0) best = r;
+        }
+        const winnerSeats = this.seatsFromDealer(hand, pot.eligibleSeats.filter((seat) => compareHands(results.get(seat)!, best!) === 0));
+        const share = Math.floor((boardShare / winnerSeats.length) * 100) / 100;
+        let oddCents = round2(boardShare - share * winnerSeats.length);
+
+        for (const seat of winnerSeats) {
+          const player = hand.players.get(seat)!;
+          let amount = share;
+          if (oddCents > 0) {
+            amount = round2(amount + 0.01);
+            oddCents = round2(oddCents - 0.01);
+          }
+          player.chipStack = round2(player.chipStack + amount);
+          const list = winnersPerBoard[boardIndex];
+          const existing = list.find((w) => w.seatNumber === seat);
+          if (existing) existing.amountWon = round2(existing.amountWon + amount);
+          else list.push({
+            seatNumber: seat,
+            odejs: player.odejs,
+            username: player.username,
+            holeCards: [...player.holeCards],
+            handDescription: results.get(seat)!.description,
+            amountWon: amount,
+          });
+        }
       });
-    }
+    });
 
-    // Distribute rake proportionally across pots
-    const totalPotAmount = sidePots.reduce((sum, pot) => sum + pot.amount, 0);
-    let remainingRake = rakeAmount;
-    
-    // Award each side pot to its winner
-    hand.winners = [];
-    for (const pot of sidePots) {
-      // Find the best hand among eligible players
-      const eligibleContenders = contenders.filter(c => pot.eligibleSeats.includes(c.seat));
-      if (eligibleContenders.length === 0) continue;
-      
-      const winner = eligibleContenders[0]; // Already sorted by hand strength
-      
-      // Calculate rake for this pot proportionally
-      const potRake = (pot.amount / totalPotAmount) * rakeAmount;
-      remainingRake -= potRake;
-      const potAfterRake = pot.amount - potRake;
-      
-      winner.player.chipStack += potAfterRake;
-      
-      // Add to winners list (avoid duplicates, just add amounts)
-      const existingWinner = hand.winners.find(w => w.seatNumber === winner.seat);
-      if (existingWinner) {
-        existingWinner.amountWon += potAfterRake;
-      } else {
-        hand.winners.push({
-          seatNumber: winner.seat,
-          odejs: winner.player.odejs,
-          username: winner.player.username,
-          holeCards: [...winner.player.holeCards],
-          handDescription: winner.handResult.description,
-          amountWon: potAfterRake
-        });
-      }
-    }
-
-    // Set showdown deadline for reveal period
+    hand.winners = winnersPerBoard[0];
+    if (boards.length > 1) hand.winners2 = winnersPerBoard[1];
     hand.showdownDeadline = Date.now() + SHOWDOWN_DISPLAY_SECONDS * 1000;
     hand.revealedCards = new Set();
 
-    const winnersStr = hand.winners.map(w => `Seat ${w.seatNumber}: $${w.amountWon.toFixed(2)}`).join(", ");
-    console.log(`Hand #${hand.handNumber} Winners: ${winnersStr}, Rake: $${rakeAmount.toFixed(2)}`);
+    const all = winnersPerBoard.flat();
+    this.emitHandComplete(hand, all);
   }
 
   private awardPot(hand: ActiveHand, winner: TablePlayer): void {
-    const rakeAmount = Math.min(hand.pot * (hand.rakePercent / 100), hand.rakeCap);
+    this.returnUncalledBet(hand);
+    const rakeAmount = this.computeRake(hand);
     hand.rake = rakeAmount;
-    this.totalRakeCollected += rakeAmount;
-    winner.chipStack += hand.pot - rakeAmount;
+    this.totalRakeCollected = round2(this.totalRakeCollected + rakeAmount);
+    const amount = round2(hand.pot - rakeAmount);
+    winner.chipStack = round2(winner.chipStack + amount);
+    this.emitHandComplete(hand, [{ seatNumber: winner.seatNumber, odejs: winner.odejs, amountWon: amount }]);
+  }
+
+  /** P-03/P-05: persist the result (rake + stacks) so nothing is lost on restart. */
+  private emitHandComplete(hand: ActiveHand, winners: Array<{ seatNumber: number; odejs: string; amountWon: number }>): void {
+    if (!this.onHandComplete) return;
+    try {
+      this.onHandComplete(
+        {
+          tableId: hand.tableId,
+          handNumber: hand.handNumber,
+          smallBlind: hand.smallBlind,
+          bigBlind: hand.bigBlind,
+          pot: hand.pot,
+          rake: hand.rake,
+          communityCards: hand.communityCards,
+          winners: winners.map((w) => ({ seatNumber: w.seatNumber, odejs: w.odejs, amountWon: w.amountWon })),
+          dealerSeat: hand.dealerSeat,
+        },
+        Array.from(hand.players.values()).map((p) => ({ odejs: p.odejs, seatNumber: p.seatNumber, chipStack: p.chipStack })),
+      );
+    } catch (error) {
+      console.error("Hand complete callback failed:", error);
+    }
   }
 
   // Allow folded players to reveal their cards during showdown
@@ -1488,7 +1488,7 @@ export class PokerTableManager {
 
   private startTurnTimer(tableId: string): void {
     const hand = this.tables.get(tableId);
-    if (!hand || !hand.currentTurn) return;
+    if (!hand || hand.currentTurn === null) return;
 
     // ALWAYS clear existing timeout first to prevent multiple timers
     if (hand.actionTimeout) {
@@ -1776,7 +1776,7 @@ let pokerManager: PokerTableManager | null = null;
 
 export function getPokerManager(
   onStateChange?: (tableId: string, state: PokerGameState) => void,
-  onBalanceChange?: (odejs: string, amount: number) => void,
+  onBalanceChange?: (odejs: string, amount: number, tableId: string) => void,
   onPlayerKicked?: (tableId: string, odejs: string, seatNumber: number) => void
 ): PokerTableManager {
   if (!pokerManager && onStateChange && onBalanceChange) {

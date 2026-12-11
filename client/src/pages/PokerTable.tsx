@@ -1,3 +1,4 @@
+import { sendSocketAuth } from "@/lib/auth";
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { ArrowLeft, Plus, Smile, Menu, X, DollarSign, Settings, Share2, Home, LogOut, Info, RotateCcw, Volume2, VolumeX, ThumbsUp, ThumbsDown, Laugh, Flame, Zap, Heart, Star, Trophy, Coins, Dice1, Clock, Ban } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -445,6 +446,7 @@ export function PokerTable({
     wsRef.current = ws;
 
     ws.onopen = () => {
+      sendSocketAuth(ws);
       ws.send(JSON.stringify({ 
         type: "join_table", 
         tableId, 

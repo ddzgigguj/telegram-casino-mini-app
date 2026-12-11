@@ -1,3 +1,4 @@
+import { USER_QUERY_KEY } from "@/lib/auth";
 import { useState, useCallback, useEffect } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { GameHeader } from "@/components/GameHeader";
@@ -28,8 +29,20 @@ type Card = {
 type GameState = "betting" | "playing" | "dealer_turn" | "finished";
 type GameResult = "win" | "lose" | "push" | "blackjack" | null;
 
-const suits: Card["suit"][] = ["hearts", "diamonds", "clubs", "spades"];
-const values = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"];
+interface BlackjackView {
+  gameId: string;
+  playerHand: Card[];
+  dealerHand: Card[];
+  dealerHidden: boolean;
+  stake: number;
+  finished: boolean;
+  result: Exclude<GameResult, null> | null;
+  payout: number;
+  newBalance?: number;
+}
+
+const HIDDEN_CARD: Card = { suit: "spades", value: "?", numValue: 0 };
+
 
 const getSuitSymbol = (suit: Card["suit"]) => {
   switch (suit) {
@@ -58,7 +71,7 @@ export function BlackjackGame({ balance, onBalanceChange, onBack }: BlackjackGam
   const [dealerHand, setDealerHand] = useState<Card[]>([]);
   const [betAmount, setBetAmount] = useState(0);
   const [result, setResult] = useState<GameResult>(null);
-  const [deck, setDeck] = useState<Card[]>([]);
+  const [gameId, setGameId] = useState<string | null>(null);
   const [showDealerCard, setShowDealerCard] = useState(false);
   const [history, setHistory] = useState<{ result: GameResult; payout: number }[]>([]);
 
@@ -66,323 +79,124 @@ export function BlackjackGame({ balance, onBalanceChange, onBack }: BlackjackGam
     setCurrentGame("blackjack");
   }, [setCurrentGame]);
 
-  const createDeck = useCallback((): Card[] => {
-    const newDeck: Card[] = [];
-    for (const suit of suits) {
-      for (let i = 0; i < values.length; i++) {
-        const value = values[i];
-        let numValue = i + 1;
-        if (value === "A") numValue = 11;
-        else if (["J", "Q", "K"].includes(value)) numValue = 10;
-        
-        newDeck.push({ suit, value, numValue });
-      }
-    }
-    for (let i = newDeck.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [newDeck[i], newDeck[j]] = [newDeck[j], newDeck[i]];
-    }
-    return newDeck;
-  }, []);
-
   const calculateHand = useCallback((hand: Card[]): number => {
     let total = 0;
     let aces = 0;
-    
     for (const card of hand) {
       total += card.numValue;
       if (card.value === "A") aces++;
     }
-    
     while (total > 21 && aces > 0) {
       total -= 10;
       aces--;
     }
-    
     return total;
   }, []);
 
-  const drawCard = useCallback((currentDeck: Card[]): [Card, Card[]] => {
-    const card = currentDeck[0];
-    const remainingDeck = currentDeck.slice(1);
-    return [card, remainingDeck];
-  }, []);
+  // G-03: the deck, the dealer's hole card and the result live on the server
+  const applyView = useCallback((view: BlackjackView) => {
+    setGameId(view.gameId);
+    setPlayerHand(view.playerHand);
+    setBetAmount(view.stake);
+    if (view.dealerHidden) {
+      setDealerHand([view.dealerHand[0], HIDDEN_CARD]);
+      setShowDealerCard(false);
+    } else {
+      setDealerHand(view.dealerHand);
+      setShowDealerCard(true);
+    }
+    if (view.newBalance !== undefined && view.newBalance !== null) onBalanceChange(view.newBalance);
+
+    if (!view.finished) {
+      setResult(null);
+      setGameState("playing");
+      return;
+    }
+
+    const finalResult = view.result as GameResult;
+    setResult(finalResult);
+    setGameState("finished");
+    setHistory((prev) => [{ result: finalResult, payout: view.payout }, ...prev.slice(0, 9)]);
+    queryClient.invalidateQueries({ queryKey: USER_QUERY_KEY });
+
+    if (finalResult === "win" || finalResult === "blackjack") {
+      hapticFeedback("heavy");
+      playSound("win");
+      toast({ title: t("youWon"), description: formatCurrencyAmount(view.payout, "usd", true) });
+    } else if (finalResult === "push") {
+      toast({ title: t("tie"), description: t("betReturned") });
+    } else {
+      hapticFeedback("heavy");
+      playSound("lose");
+    }
+  }, [hapticFeedback, onBalanceChange, playSound, queryClient, t, toast]);
+
+  // Resume an unfinished hand after a reload
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/games/blackjack/active")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((view) => { if (!cancelled && view) applyView(view); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [applyView]);
+
+  const showError = (error: any, fallback: string) => {
+    toast({ title: t("error"), description: error?.message || fallback, variant: "destructive" });
+    queryClient.invalidateQueries({ queryKey: USER_QUERY_KEY });
+  };
 
   const startMutation = useMutation({
     mutationFn: async (amount: number) => {
-      const response = await apiRequest("POST", "/api/games/blackjack/start", {
-        odejs: user?.id || "demo",
-        amount,
-        currency: "usd",
-      });
-      return response.json();
+      const response = await apiRequest("POST", "/api/games/blackjack/start", { amount, currency: "usd" });
+      return response.json() as Promise<BlackjackView>;
     },
-    onSuccess: async (data, amount) => {
-      setBetAmount(amount);
-      if (data.newBalance !== undefined) {
-        onBalanceChange(data.newBalance);
-      }
-
-      const newDeck = createDeck();
-      let currentDeck = newDeck;
-      
-      const [pCard1, deck1] = drawCard(currentDeck);
-      currentDeck = deck1;
+    onSuccess: (view) => {
       playSound("cardDeal");
-      
-      const [dCard1, deck2] = drawCard(currentDeck);
-      currentDeck = deck2;
-      
-      const [pCard2, deck3] = drawCard(currentDeck);
-      currentDeck = deck3;
-      
-      const [dCard2, deck4] = drawCard(currentDeck);
-      currentDeck = deck4;
-
-      setPlayerHand([pCard1, pCard2]);
-      setDealerHand([dCard1, dCard2]);
-      setDeck(currentDeck);
-      setShowDealerCard(false);
-      setResult(null);
-      
       hapticFeedback("medium");
-
-      const playerTotal = calculateHand([pCard1, pCard2]);
-      const dealerTotal = calculateHand([dCard1, dCard2]);
-      
-      if (playerTotal === 21) {
-        setShowDealerCard(true);
-        if (dealerTotal === 21) {
-          setResult("push");
-          setGameState("finished");
-          finishMutation.mutate({ bet: amount, result: "push", multiplier: 1 });
-        } else {
-          setResult("blackjack");
-          setGameState("finished");
-          playSound("win");
-          finishMutation.mutate({ bet: amount, result: "blackjack", multiplier: 2.5 });
-        }
-      } else {
-        setGameState("playing");
-      }
+      applyView(view);
     },
-    onError: () => {
-      toast({
-        title: t("error"),
-        description: `${t("failedToStart")}. ${t("tryAgain")}`,
-        variant: "destructive",
-      });
-      queryClient.invalidateQueries({ queryKey: ["/api/users/telegram"] });
-    },
+    onError: (error) => showError(error, `${t("failedToStart")}. ${t("tryAgain")}`),
   });
 
-  const finishMutation = useMutation({
-    mutationFn: async ({ bet, result, multiplier }: { bet: number; result: string; multiplier: number }) => {
-      const response = await apiRequest("POST", "/api/games/blackjack/finish", {
-        odejs: user?.id || "demo",
-        betAmount: bet,
-        result,
-        multiplier,
-        currency: "usd",
-      });
-      return response.json();
+  const actionMutation = useMutation({
+    mutationFn: async (action: "hit" | "stand" | "double") => {
+      const response = await apiRequest("POST", `/api/games/blackjack/${action}`, { gameId });
+      return response.json() as Promise<BlackjackView>;
     },
-    onSuccess: (data) => {
-      if (data.newBalance !== undefined) {
-        onBalanceChange(data.newBalance);
-      }
-      
-      const gameResult = data.isWin ? (data.payout > betAmount * 2 ? "blackjack" : "win") : data.isPush ? "push" : "lose";
-      setHistory(prev => [{ result: gameResult as GameResult, payout: data.payout }, ...prev.slice(0, 9)]);
-      
-      if (data.isWin) {
-        hapticFeedback("heavy");
-        toast({
-          title: t("youWon"),
-          description: formatCurrencyAmount(data.payout, "usd", true),
-        });
-      } else if (data.isPush) {
-        toast({
-          title: t("tie"),
-          description: t("betReturned"),
-        });
-      }
-      
-      queryClient.invalidateQueries({ queryKey: ["/api/users/telegram"] });
-    },
-    onError: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/users/telegram"] });
+    onSuccess: (view) => applyView(view),
+    onError: (error) => {
+      setGameState("playing");
+      showError(error, t("failedToDouble"));
     },
   });
+  const finishMutation = actionMutation;
 
   const hit = () => {
-    if (gameState !== "playing") return;
-    
+    if (gameState !== "playing" || actionMutation.isPending) return;
     hapticFeedback("light");
     playSound("cardDeal");
-    const [card, newDeck] = drawCard(deck);
-    const newHand = [...playerHand, card];
-    setPlayerHand(newHand);
-    setDeck(newDeck);
-    
-    const total = calculateHand(newHand);
-    if (total > 21) {
-      setShowDealerCard(true);
-      setResult("lose");
-      setGameState("finished");
-      hapticFeedback("heavy");
-      playSound("lose");
-      finishMutation.mutate({ bet: betAmount, result: "lose", multiplier: 0 });
-    }
+    actionMutation.mutate("hit");
   };
 
-  const stand = async () => {
-    if (gameState !== "playing") return;
-    
+  const stand = () => {
+    if (gameState !== "playing" || actionMutation.isPending) return;
     hapticFeedback("medium");
     playSound("cardFlip");
-    setShowDealerCard(true);
     setGameState("dealer_turn");
-    
-    let currentDealerHand = [...dealerHand];
-    let currentDeck = deck;
-    
-    while (calculateHand(currentDealerHand) < 17) {
-      await new Promise(r => setTimeout(r, 600));
-      const [card, newDeck] = drawCard(currentDeck);
-      currentDealerHand = [...currentDealerHand, card];
-      currentDeck = newDeck;
-      setDealerHand(currentDealerHand);
-      setDeck(currentDeck);
-      hapticFeedback("light");
-      playSound("cardDeal");
-    }
-    
-    const playerTotal = calculateHand(playerHand);
-    const dealerTotal = calculateHand(currentDealerHand);
-    
-    let gameResult: GameResult;
-    let multiplier: number;
-    
-    if (dealerTotal > 21) {
-      gameResult = "win";
-      multiplier = 2;
-      playSound("win");
-    } else if (playerTotal > dealerTotal) {
-      gameResult = "win";
-      multiplier = 2;
-      playSound("win");
-    } else if (playerTotal < dealerTotal) {
-      gameResult = "lose";
-      multiplier = 0;
-      playSound("lose");
-    } else {
-      gameResult = "push";
-      multiplier = 1;
-    }
-    
-    setResult(gameResult);
-    setGameState("finished");
-    
-    finishMutation.mutate({ bet: betAmount, result: gameResult!, multiplier });
+    actionMutation.mutate("stand");
   };
 
-  const doubleDown = async () => {
-    if (gameState !== "playing" || playerHand.length !== 2) return;
+  const doubleDown = () => {
+    if (gameState !== "playing" || playerHand.length !== 2 || actionMutation.isPending) return;
     if (balance < betAmount) {
-      toast({
-        title: t("insufficientFunds"),
-        description: t("cannotDouble"),
-        variant: "destructive",
-      });
+      toast({ title: t("insufficientFunds"), description: t("cannotDouble"), variant: "destructive" });
       return;
     }
-    
     hapticFeedback("medium");
     playSound("chips");
-    
-    try {
-      const response = await apiRequest("POST", "/api/games/blackjack/start", {
-        odejs: user?.id || "demo",
-        amount: betAmount,
-        currency: "usd",
-      });
-      const data = await response.json();
-      
-      if (data.newBalance !== undefined) {
-        onBalanceChange(data.newBalance);
-      }
-      
-      const newBet = betAmount * 2;
-      setBetAmount(newBet);
-      
-      playSound("cardDeal");
-      const [card, newDeck] = drawCard(deck);
-      const newHand = [...playerHand, card];
-      setPlayerHand(newHand);
-      setDeck(newDeck);
-      
-      const total = calculateHand(newHand);
-      if (total > 21) {
-        setShowDealerCard(true);
-        setResult("lose");
-        setGameState("finished");
-        hapticFeedback("heavy");
-        playSound("lose");
-        finishMutation.mutate({ bet: newBet, result: "lose", multiplier: 0 });
-      } else {
-        setShowDealerCard(true);
-        setGameState("dealer_turn");
-        
-        let currentDealerHand = [...dealerHand];
-        let currentDeck = newDeck;
-        
-        while (calculateHand(currentDealerHand) < 17) {
-          await new Promise(r => setTimeout(r, 600));
-          playSound("cardDeal");
-          const [dCard, dDeck] = drawCard(currentDeck);
-          currentDealerHand = [...currentDealerHand, dCard];
-          currentDeck = dDeck;
-          setDealerHand(currentDealerHand);
-          setDeck(currentDeck);
-          hapticFeedback("light");
-        }
-        
-        const playerTotal = calculateHand(newHand);
-        const dealerTotal = calculateHand(currentDealerHand);
-        
-        let gameResult: GameResult;
-        let multiplier: number;
-        
-        if (dealerTotal > 21) {
-          gameResult = "win";
-          multiplier = 2;
-          playSound("win");
-        } else if (playerTotal > dealerTotal) {
-          gameResult = "win";
-          multiplier = 2;
-          playSound("win");
-        } else if (playerTotal < dealerTotal) {
-          gameResult = "lose";
-          multiplier = 0;
-          playSound("lose");
-        } else {
-          gameResult = "push";
-          multiplier = 1;
-        }
-        
-        setResult(gameResult);
-        setGameState("finished");
-        
-        finishMutation.mutate({ bet: newBet, result: gameResult!, multiplier });
-      }
-    } catch {
-      toast({
-        title: t("error"),
-        description: t("failedToDouble"),
-        variant: "destructive",
-      });
-    }
+    setGameState("dealer_turn");
+    actionMutation.mutate("double");
   };
 
   const resetGame = () => {
@@ -392,7 +206,7 @@ export function BlackjackGame({ balance, onBalanceChange, onBack }: BlackjackGam
     setBetAmount(0);
     setResult(null);
     setShowDealerCard(false);
-    setDeck([]);
+    setGameId(null);
   };
 
   const startGame = (amount: number) => {

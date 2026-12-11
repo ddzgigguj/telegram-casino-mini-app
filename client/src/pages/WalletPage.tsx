@@ -1,3 +1,4 @@
+import { USER_QUERY_KEY } from "@/lib/auth";
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -13,9 +14,16 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { TonConnectButton, useTonAddress, useTonWallet, useTonConnectUI } from "@tonconnect/ui-react";
 
-// Default addresses (fallback if not configured)
-const DEFAULT_DEPOSIT_ADDRESS_TON = "UQDLojwLKmB87iF5FrF79A8atSmbrMp2s9IWlPXfFQGoaWzs";
-const DEFAULT_DEPOSIT_ADDRESS_TRC20 = "TPG3UTHzvGbwEzGkA9xkY5stFVzmqV2rwG";
+// Deposit addresses come only from the admin settings (no hard-coded wallets).
+
+interface DepositClaim {
+  id: string;
+  network: string;
+  amount: number;
+  txHash: string;
+  status: string;
+  createdAt: string;
+}
 
 interface DepositAddresses {
   ton: string | null;
@@ -126,9 +134,13 @@ function TonWalletSection({ onCopy }: { onCopy: () => void }) {
 
 export function WalletPage({ balance, onBack, onBalanceChange }: WalletPageProps) {
   const { user, refetchUser, telegramUser, isTelegram } = useTelegram();
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const { toast } = useToast();
   const { starsBalance } = useCurrency();
+  const isRu = language === "ru";
+  const [depositNetwork, setDepositNetwork] = useState<"ton" | "trc20">("ton");
+  const [depositAmount, setDepositAmount] = useState("");
+  const [depositTxHash, setDepositTxHash] = useState("");
   const [promoCode, setPromoCode] = useState("");
   const [withdrawAddress, setWithdrawAddress] = useState("");
   const [withdrawAmount, setWithdrawAmount] = useState("");
@@ -137,7 +149,8 @@ export function WalletPage({ balance, onBack, onBalanceChange }: WalletPageProps
   const [convertStarsAmount, setConvertStarsAmount] = useState("");
   const [customStarsAmount, setCustomStarsAmount] = useState("");
 
-  const isAdmin = telegramUser?.username === "Nahalist" || user?.isAdmin;
+  // Admin rights come only from the server-side user record (A-04)
+  const isAdmin = Boolean(user?.isAdmin);
 
   const { data: withdrawals } = useQuery<Withdrawal[]>({
     queryKey: ["/api/wallet/withdrawals", user?.id],
@@ -153,7 +166,6 @@ export function WalletPage({ balance, onBack, onBalanceChange }: WalletPageProps
     queryKey: ["/api/admin/withdrawals/pending"],
     queryFn: async () => {
       const res = await fetch("/api/admin/withdrawals", {
-        headers: { "x-admin-id": user?.id?.toString() || "" },
       });
       return res.json();
     },
@@ -169,8 +181,37 @@ export function WalletPage({ balance, onBack, onBalanceChange }: WalletPageProps
     },
   });
 
-  const tonAddress = depositAddresses?.ton || DEFAULT_DEPOSIT_ADDRESS_TON;
-  const trc20Address = depositAddresses?.trc20 || DEFAULT_DEPOSIT_ADDRESS_TRC20;
+  const tonAddress = depositAddresses?.ton || "";
+  const trc20Address = depositAddresses?.trc20 || "";
+
+  // G-11: a deposit is a claim with a transaction hash, credited only after the admin checks it
+  const { data: myDeposits, refetch: refetchDeposits } = useQuery<DepositClaim[]>({
+    queryKey: ["/api/wallet/deposits"],
+    enabled: !!user?.id,
+  });
+
+  const depositMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/wallet/deposit", {
+        amount: parseFloat(depositAmount),
+        txHash: depositTxHash.trim(),
+        network: depositNetwork,
+      });
+      return res.json();
+    },
+    onSuccess: () => {
+      setDepositAmount("");
+      setDepositTxHash("");
+      refetchDeposits();
+      toast({
+        title: isRu ? "Заявка отправлена" : "Deposit submitted",
+        description: isRu ? "Баланс пополнится после проверки транзакции" : "Your balance is credited after the transaction is verified",
+      });
+    },
+    onError: (error: any) => {
+      toast({ title: t("error"), description: error?.message, variant: "destructive" });
+    },
+  });
 
   // Admin: process withdrawal (API expects "status" field with "approved" or "rejected")
   const processWithdrawalMutation = useMutation({
@@ -180,7 +221,6 @@ export function WalletPage({ balance, onBack, onBalanceChange }: WalletPageProps
         method: "POST",
         headers: { 
           "Content-Type": "application/json",
-          "x-admin-id": user?.id?.toString() || "",
         },
         body: JSON.stringify({ status }),
       });
@@ -278,7 +318,7 @@ export function WalletPage({ balance, onBack, onBalanceChange }: WalletPageProps
     onSuccess: (data: any) => {
       onBalanceChange(data.newUsdBalance);
       refetchUser();
-      queryClient.invalidateQueries({ queryKey: ["/api/users/telegram"] });
+      queryClient.invalidateQueries({ queryKey: USER_QUERY_KEY });
       setConvertStarsAmount("");
       toast({ 
         title: "Конвертация успешна!", 
@@ -336,7 +376,7 @@ export function WalletPage({ balance, onBack, onBalanceChange }: WalletPageProps
                 description: `${amount} Stars зачислено на ваш баланс!`,
               });
               refetchUser();
-              queryClient.invalidateQueries({ queryKey: ["/api/users/telegram"] });
+              queryClient.invalidateQueries({ queryKey: USER_QUERY_KEY });
             } else if (status === "cancelled") {
               toast({
                 title: "Отменено",
@@ -526,8 +566,14 @@ export function WalletPage({ balance, onBack, onBalanceChange }: WalletPageProps
                   {t("sendCryptoToAddress")}
                 </p>
                 
+                {!tonAddress && !trc20Address && (
+                  <p className="text-sm text-yellow-400" data-testid="text-deposit-unavailable">
+                    {isRu ? "Пополнение криптовалютой временно недоступно" : "Crypto deposits are temporarily unavailable"}
+                  </p>
+                )}
+
                 {/* TON Address */}
-                <div className="p-4 bg-gradient-to-r from-blue-500/10 to-cyan-500/10 rounded-lg border border-blue-500/20">
+                {tonAddress && <div className="p-4 bg-gradient-to-r from-blue-500/10 to-cyan-500/10 rounded-lg border border-blue-500/20">
                   <p className="text-xs text-muted-foreground mb-2 flex items-center gap-2">
                     <span className="text-lg">💎</span> TON Network:
                   </p>
@@ -547,10 +593,10 @@ export function WalletPage({ balance, onBack, onBalanceChange }: WalletPageProps
                       <Copy className="w-4 h-4" />
                     </Button>
                   </div>
-                </div>
+                </div>}
 
                 {/* USDT TRC20 Address */}
-                <div className="p-4 bg-gradient-to-r from-red-500/10 to-orange-500/10 rounded-lg border border-red-500/20">
+                {trc20Address && <div className="p-4 bg-gradient-to-r from-red-500/10 to-orange-500/10 rounded-lg border border-red-500/20">
                   <p className="text-xs text-muted-foreground mb-2 flex items-center gap-2">
                     <span className="text-lg">🔴</span> USDT TRC20 (Tron):
                   </p>
@@ -570,7 +616,56 @@ export function WalletPage({ balance, onBack, onBalanceChange }: WalletPageProps
                       <Copy className="w-4 h-4" />
                     </Button>
                   </div>
-                </div>
+                </div>}
+
+                {(tonAddress || trc20Address) && (
+                  <div className="space-y-2 p-3 bg-background/40 rounded-lg border border-border">
+                    <p className="text-sm font-medium">
+                      {isRu ? "Я отправил перевод" : "I have sent a transfer"}
+                    </p>
+                    <div className="flex gap-2">
+                      {tonAddress && (
+                        <Button size="sm" variant={depositNetwork === "ton" ? "default" : "outline"} onClick={() => setDepositNetwork("ton")} data-testid="button-deposit-network-ton">TON</Button>
+                      )}
+                      {trc20Address && (
+                        <Button size="sm" variant={depositNetwork === "trc20" ? "default" : "outline"} onClick={() => setDepositNetwork("trc20")} data-testid="button-deposit-network-trc20">USDT TRC20</Button>
+                      )}
+                    </div>
+                    <Input
+                      type="number"
+                      placeholder={isRu ? "Сумма в USD" : "Amount in USD"}
+                      value={depositAmount}
+                      onChange={(e) => setDepositAmount(e.target.value)}
+                      data-testid="input-deposit-amount"
+                    />
+                    <Input
+                      placeholder={isRu ? "Хэш транзакции" : "Transaction hash"}
+                      value={depositTxHash}
+                      onChange={(e) => setDepositTxHash(e.target.value)}
+                      data-testid="input-deposit-txhash"
+                    />
+                    <Button
+                      className="w-full"
+                      onClick={() => depositMutation.mutate()}
+                      disabled={depositMutation.isPending || !(parseFloat(depositAmount) > 0) || depositTxHash.trim().length < 16}
+                      data-testid="button-submit-deposit"
+                    >
+                      {depositMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : (isRu ? "Отправить на проверку" : "Submit for review")}
+                    </Button>
+                    {myDeposits && myDeposits.length > 0 && (
+                      <div className="space-y-1 pt-2">
+                        {myDeposits.slice(0, 5).map((d) => (
+                          <div key={d.id} className="flex items-center justify-between text-xs" data-testid={`row-deposit-${d.id}`}>
+                            <span>{d.network.toUpperCase()} ${Number(d.amount).toFixed(2)}</span>
+                            <Badge variant={d.status === "approved" ? "default" : d.status === "rejected" ? "destructive" : "secondary"}>
+                              {d.status}
+                            </Badge>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 <div className="space-y-2 p-3 bg-yellow-500/10 rounded-lg border border-yellow-500/20">
                   <p className="text-sm font-medium text-yellow-400">{t("importantNote")}:</p>

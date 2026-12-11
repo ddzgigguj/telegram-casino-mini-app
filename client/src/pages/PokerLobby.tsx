@@ -1,3 +1,5 @@
+import { sendSocketAuth } from "@/lib/auth";
+import { USER_QUERY_KEY } from "@/lib/auth";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Users, Coins, Star, Shield, X, RefreshCw, ChevronRight, Trophy, Zap, Sparkles, Crown, Loader2, Clock } from "lucide-react";
@@ -74,6 +76,7 @@ function SpinGoLobby({ balance, userId, username, photoUrl, hapticFeedback, onMa
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
     const ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
     wsRef.current = ws;
+    ws.onopen = () => sendSocketAuth(ws);
 
     ws.onmessage = (event) => {
       const data = JSON.parse(event.data);
@@ -127,7 +130,7 @@ function SpinGoLobby({ balance, userId, username, photoUrl, hapticFeedback, onMa
         setRegisteredConfigId(configId);
         hapticFeedback("success");
         toast({ title: "Registered!", description: `Position: ${data.queuePosition}/3` });
-        queryClient.invalidateQueries({ queryKey: ["/api/user"] });
+        queryClient.invalidateQueries({ queryKey: USER_QUERY_KEY });
         refetchQueues();
       } else {
         toast({ title: data.error || "Failed to register", variant: "destructive" });
@@ -151,7 +154,7 @@ function SpinGoLobby({ balance, userId, username, photoUrl, hapticFeedback, onMa
         setRegisteredConfigId(null);
         hapticFeedback("light");
         toast({ title: "Unregistered" });
-        queryClient.invalidateQueries({ queryKey: ["/api/user"] });
+        queryClient.invalidateQueries({ queryKey: USER_QUERY_KEY });
         refetchQueues();
       }
     } catch (error) {
@@ -329,7 +332,6 @@ export function PokerLobby({ balance, onBack, onJoinTable, onOpenWallet }: Poker
     refetchInterval: 30000,
     queryFn: async () => {
       const res = await fetch("/api/admin/poker/rake", {
-        headers: { "x-admin-id": String(user?.id) }
       });
       if (!res.ok) throw new Error("Failed to fetch rake");
       return res.json();
@@ -348,7 +350,6 @@ export function PokerLobby({ balance, onBack, onJoinTable, onOpenWallet }: Poker
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "x-admin-id": String(user.id),
         },
         body: JSON.stringify(seatNumber !== undefined ? { seatNumber } : {})
       });
@@ -392,6 +393,7 @@ export function PokerLobby({ balance, onBack, onJoinTable, onOpenWallet }: Poker
     wsRef.current = ws;
 
     ws.onopen = () => {
+      sendSocketAuth(ws);
       ws.send(JSON.stringify({ type: "subscribe_lobby" }));
     };
 

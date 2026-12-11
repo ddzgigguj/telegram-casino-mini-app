@@ -1,3 +1,4 @@
+import { USER_QUERY_KEY } from "@/lib/auth";
 import { useState, useEffect, useRef } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { GameHeader } from "@/components/GameHeader";
@@ -62,7 +63,7 @@ export function TurtleRaceGame({ balance, onBalanceChange, onBack }: TurtleRaceG
   const raceMutation = useMutation({
     mutationFn: async ({ betAmount, turtle }: { betAmount: number; turtle: TurtleColor }) => {
       const response = await apiRequest("POST", "/api/games/turtle/race", {
-        odejs: user?.id || "demo",
+        odejs: user?.id,
         currency: "usd",
         amount: betAmount,
         selectedTurtle: turtle,
@@ -109,13 +110,13 @@ export function TurtleRaceGame({ balance, onBalanceChange, onBack }: TurtleRaceG
               hapticFeedback("heavy");
               toast({
                 title: t("yourTurtleWon"),
-                description: `+$${data.payout.toFixed(2)} (3x)`,
+                description: `+$${data.payout.toFixed(2)} (${data.multiplier}x)`,
               });
             } else {
               hapticFeedback("rigid");
             }
             
-            queryClient.invalidateQueries({ queryKey: ["/api/users/telegram"] });
+            queryClient.invalidateQueries({ queryKey: USER_QUERY_KEY });
             return newPos;
           }
           
@@ -134,7 +135,7 @@ export function TurtleRaceGame({ balance, onBalanceChange, onBack }: TurtleRaceG
         description: `${t("failedToRace")}. ${t("tryAgain")}`,
         variant: "destructive",
       });
-      queryClient.invalidateQueries({ queryKey: ["/api/users/telegram"] });
+      queryClient.invalidateQueries({ queryKey: USER_QUERY_KEY });
     },
   });
 
@@ -227,7 +228,7 @@ export function TurtleRaceGame({ balance, onBalanceChange, onBack }: TurtleRaceG
           {!winner && !isRacing && (
             <div className="bg-black/60 backdrop-blur-sm border border-emerald-500/30 rounded-xl p-2 mb-2">
               <p className="text-sm text-white/60 mb-2 text-center">
-                {t("chooseTurtle")} (3x)
+                {t("chooseTurtle")} (2.91x)
               </p>
               <div className="flex justify-center gap-2">
                 {turtles.map((turtle) => (

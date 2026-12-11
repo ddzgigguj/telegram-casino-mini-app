@@ -5,8 +5,10 @@ import { useLanguage } from "./LanguageProvider";
 export function AuthRequired() {
   const { language } = useLanguage();
   
+  const botUsername = (import.meta.env.VITE_TELEGRAM_BOT_USERNAME as string | undefined)?.replace("@", "");
+
   const handleOpenBot = () => {
-    window.open("https://t.me/gomoneygod_bot", "_blank");
+    if (botUsername) window.open(`https://t.me/${botUsername}`, "_blank");
   };
 
   return (
@@ -66,8 +68,8 @@ export function AuthRequired() {
           className="text-xs text-gray-500 mt-6"
         >
           {language === "ru" 
-            ? "Нажмите кнопку выше, чтобы перейти к боту @gomoneygod_bot"
-            : "Click the button above to open @gomoneygod_bot"}
+            ? `Нажмите кнопку выше, чтобы перейти к боту${botUsername ? ` @${botUsername}` : ""}`
+            : `Click the button above to open the bot${botUsername ? ` @${botUsername}` : ""}`}
         </motion.p>
       </motion.div>
     </div>

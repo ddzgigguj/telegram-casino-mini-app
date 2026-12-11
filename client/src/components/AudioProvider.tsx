@@ -1,6 +1,6 @@
 import { createContext, useContext, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
-type GameType = "crash" | "mines" | "dice" | "slots" | "scissors" | "turtle" | "blackjack" | "lobby" | "poker" | "aviamasters" | "luxe";
+type GameType = "crash" | "mines" | "dice" | "slots" | "scissors" | "turtle" | "blackjack" | "lobby" | "poker" | "aviamasters" | "luxe" | "egypt" | "minedrop";
 
 interface AudioSettings {
   musicEnabled: boolean;
@@ -34,6 +34,8 @@ const MUSIC_TRACKS: Record<GameType, string | null> = {
   poker: null, // No music in poker - only sound effects
   aviamasters: GAME_MUSIC,
   luxe: GAME_MUSIC,
+  egypt: GAME_MUSIC,
+  minedrop: GAME_MUSIC,
 };
 
 const SOUND_EFFECTS = {

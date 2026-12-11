@@ -1,3 +1,4 @@
+import { USER_QUERY_KEY } from "@/lib/auth";
 import { useState, useRef, useEffect, useCallback } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { GameHeader } from "@/components/GameHeader";
@@ -181,90 +182,27 @@ export function EgyptTreasuresGame({ balance, onBalanceChange, onBack }: EgyptTr
 
   const bet = BET_AMOUNTS[betIndex];
 
+  const freeSpinsRef = useRef(0);
+  useEffect(() => { freeSpinsRef.current = freeSpins; }, [freeSpins]);
+
   useEffect(() => {
-    setCurrentGame("luxe");
+    setCurrentGame("egypt");
+    // Restore unfinished free spins (they are kept on the server)
+    fetch("/api/games/free-spins")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        const fs = data?.egypt_freespins;
+        if (fs && fs.remaining > 0) setFreeSpins(fs.remaining);
+      })
+      .catch(() => {});
     return () => setCurrentGame("lobby");
   }, [setCurrentGame]);
 
-  const placeBetMutation = useMutation({
-    mutationFn: async (data: { odejs: string; amount: number; gameType: string; result: "win" | "lose"; winAmount: number }) => {
-      const response = await apiRequest("POST", "/api/bets", data);
-      return response.json();
-    },
-    onSuccess: (data) => {
-      if (data.newBalance !== undefined) {
-        onBalanceChange(data.newBalance);
-      }
-      queryClient.invalidateQueries({ queryKey: ["/api/users", user?.id] });
-    },
-  });
-
-  const calculateWins = useCallback((currentGrid: number[][], currentMiniSlot: MiniSlot) => {
-    let totalWin = 0;
-    const winCells = new Set<string>();
-    
-    for (let lineIndex = 0; lineIndex < PAYLINES.length; lineIndex++) {
-      const line = PAYLINES[lineIndex];
-      let firstSymbol = -1;
-      let count = 0;
-      let wildCount = 0;
-      const lineCells: string[] = [];
-      
-      for (let i = 0; i < line.length; i++) {
-        const [row, col] = line[i];
-        const symbol = currentGrid[row][col];
-        
-        // Scatter (1) is skipped on paylines - doesn't count, doesn't break
-        if (symbol === 1) {
-          continue;
-        }
-        
-        if (symbol === 0) {
-          // Wild substitutes
-          wildCount++;
-          lineCells.push(`${row}-${col}`);
-          if (firstSymbol === -1) count++;
-          else count++;
-        } else if (firstSymbol === -1) {
-          firstSymbol = symbol;
-          count = wildCount + 1;
-          lineCells.push(`${row}-${col}`);
-        } else if (symbol === firstSymbol) {
-          count++;
-          lineCells.push(`${row}-${col}`);
-        } else {
-          break;
-        }
-      }
-      
-      if (count >= 2 && firstSymbol >= 0) {
-        const symbolData = SYMBOLS[firstSymbol];
-        const payout = symbolData.payout[count - 1];
-        if (payout > 0) {
-          totalWin += payout * bet * currentMiniSlot.multiplier;
-          lineCells.forEach(cell => winCells.add(cell));
-        }
-      }
-    }
-    
-    // Count scatters (don't add to winCells - they only trigger free spins)
-    let scatterCount = 0;
-    for (let row = 0; row < ROWS; row++) {
-      for (let col = 0; col < REEL_COUNT; col++) {
-        if (currentGrid[row][col] === 1) {
-          scatterCount++;
-        }
-      }
-    }
-    
-    return { totalWin, winCells, scatterCount };
-  }, [bet]);
-
   const spin = useCallback(async () => {
     if (isSpinning || !user?.id) return;
-    
-    const currentBet = freeSpins > 0 ? 0 : bet;
-    if (currentBet > balance) {
+
+    const isFreeSpin = freeSpinsRef.current > 0;
+    if (!isFreeSpin && bet > balance) {
       toast({ title: "Insufficient balance", variant: "destructive" });
       setAutoSpin(false);
       autoSpinRef.current = false;
@@ -277,63 +215,47 @@ export function EgyptTreasuresGame({ balance, onBalanceChange, onBack }: EgyptTr
     hapticFeedback("medium");
     playSound("luxeSpin");
 
+    let remainingAfter = freeSpinsRef.current;
     try {
-      // Call server for spin result
-      const response = await fetch("/api/games/egypt/spin", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          odejs: user.id,
-          bet: bet,
-          isFreeSpins: freeSpins > 0,
-        }),
+      // The server settles the spin (including free spins) and returns the result
+      const response = await apiRequest("POST", "/api/games/egypt/spin", {
+        bet,
+        isFreeSpins: isFreeSpin,
+        currency: "usd",
       });
-      
-      if (!response.ok) {
-        throw new Error("Spin failed");
-      }
-      
       const result = await response.json();
       const finalGrid = result.grid;
-      
-      // Animate reels one by one
-      await new Promise(resolve => setTimeout(resolve, 300));
-      
+
+      await new Promise((resolve) => setTimeout(resolve, 300));
       for (let col = 0; col < REEL_COUNT; col++) {
-        await new Promise(resolve => setTimeout(resolve, 150));
+        await new Promise((resolve) => setTimeout(resolve, 150));
         playSound("luxeReelStop");
-        setGrid(prev => {
-          const newGrid = [...prev.map(row => [...row])];
-          for (let row = 0; row < ROWS; row++) {
-            newGrid[row][col] = finalGrid[row][col];
-          }
+        setGrid((prev) => {
+          const newGrid = [...prev.map((row) => [...row])];
+          for (let row = 0; row < ROWS; row++) newGrid[row][col] = finalGrid[row][col];
           return newGrid;
         });
       }
-      
-      await new Promise(resolve => setTimeout(resolve, 200));
-      
-      // Update state from server result
+      await new Promise((resolve) => setTimeout(resolve, 200));
+
       setMiniSlot(result.miniSlot);
       setWinningCells(new Set(result.winCells));
       onBalanceChange(result.newBalance);
-      
-      if (freeSpins > 0) {
-        setFreeSpins(prev => prev - 1);
-      }
-      
+      queryClient.invalidateQueries({ queryKey: USER_QUERY_KEY });
+
+      remainingAfter = result.freeSpinsRemaining ?? 0;
+      setFreeSpins(remainingAfter);
+      freeSpinsRef.current = remainingAfter;
+      if (remainingAfter === 0 && !isFreeSpin) setFreeSpinWins(0);
+
       if (result.awardedFreeSpins > 0) {
-        setFreeSpins(prev => prev + result.awardedFreeSpins);
         playSound("luxeBonus");
         toast({ title: "🎉 FREE SPINS!", description: `+${result.awardedFreeSpins} Free Spins!` });
       }
-      
+
       if (result.totalWin > 0) {
         setLastWin(result.totalWin);
-        if (freeSpins > 0) {
-          setFreeSpinWins(prev => prev + result.totalWin);
-        }
-        
+        if (isFreeSpin) setFreeSpinWins((prev) => prev + result.totalWin);
         if (result.totalWin >= bet * 50) {
           playSound("luxeJackpot");
           hapticFeedback("heavy");
@@ -345,21 +267,25 @@ export function EgyptTreasuresGame({ balance, onBalanceChange, onBack }: EgyptTr
           hapticFeedback("light");
         }
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error("Spin error:", error);
-      toast({ title: "Spin failed", variant: "destructive" });
+      toast({ title: "Spin failed", description: error?.message, variant: "destructive" });
+      setAutoSpin(false);
+      autoSpinRef.current = false;
+      setIsSpinning(false);
+      return;
     }
-    
+
     setIsSpinning(false);
-    
-    if (autoSpinRef.current && freeSpins === 0) {
-      setTimeout(() => {
-        if (autoSpinRef.current) spin();
-      }, 1500);
-    } else if (freeSpins > 1) {
-      setTimeout(() => spin(), 1500);
+    if (remainingAfter > 0) {
+      setTimeout(() => spinRef.current(), 1500);
+    } else if (autoSpinRef.current) {
+      setTimeout(() => { if (autoSpinRef.current) spinRef.current(); }, 1500);
     }
-  }, [isSpinning, bet, balance, freeSpins, hapticFeedback, playSound, onBalanceChange, toast, user?.id]);
+  }, [isSpinning, bet, balance, hapticFeedback, playSound, onBalanceChange, toast, user?.id, queryClient]);
+
+  const spinRef = useRef(spin);
+  spinRef.current = spin;
 
   useEffect(() => {
     autoSpinRef.current = autoSpin;

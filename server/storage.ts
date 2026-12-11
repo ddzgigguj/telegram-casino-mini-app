@@ -1,145 +1,58 @@
-import { type User, type InsertUser, type Bet, type InsertBet, type Withdrawal, type InsertWithdrawal, type Settings, type PromoCode, type InsertPromoCode, type PromoCodeUsage, type BalanceHistory, type PokerTable, type PokerSeat, type Tournament, type InsertTournament, type TournamentEntry, type InsertTournamentEntry, type ChatMessage, type InsertChatMessage, type Raffle, type InsertRaffle, type RaffleEntry, type InsertRaffleEntry, type RaffleWinner, type UserSlotSession, users, bets, withdrawals, settings, promoCodes, promoCodeUsage, balanceHistory, pokerTables, pokerSeats, tournaments, tournamentEntries, chatMessages, raffles, raffleEntries, raffleWinners, userSlotSessions, calculateVipTier, hasVipChatAccess } from "@shared/schema";
+import {
+  type User, type InsertUser, type Bet, type InsertBet, type Withdrawal, type Settings, type PromoCode,
+  type InsertPromoCode, type BalanceHistory, type PokerTable, type PokerSeat, type Tournament,
+  type InsertTournament, type TournamentEntry, type ChatMessage, type InsertChatMessage, type Raffle,
+  type InsertRaffle, type RaffleEntry, type InsertRaffleEntry, type RaffleWinner, type UserSlotSession,
+  type GameRound, type Deposit, type Currency,
+  users, bets, withdrawals, settings, promoCodes, promoCodeUsage, balanceHistory, pokerTables, pokerSeats,
+  pokerHands, tournaments, tournamentEntries, chatMessages, raffles, raffleEntries, raffleWinners,
+  userSlotSessions, gameRounds, deposits, starsPayments, calculateVipTier, hasVipChatAccess, roundMoney,
+} from "@shared/schema";
 import { db } from "./db";
-import { eq, desc, and, gte, lte, or, sql } from "drizzle-orm";
-import { randomUUID } from "crypto";
+import { eq, desc, and, gte, or, sql, isNull, inArray } from "drizzle-orm";
+import { secureShuffle } from "./rng";
 
-export interface IStorage {
-  getUser(id: string): Promise<User | undefined>;
-  getUserByTelegramId(telegramId: string): Promise<User | undefined>;
-  getUserByReferralCode(referralCode: string): Promise<User | undefined>;
-  getUserByUsername(username: string): Promise<User | undefined>;
-  createUser(user: InsertUser): Promise<User>;
-  deleteUser(id: string): Promise<boolean>;
-  updateUserBalance(id: string, balance: number): Promise<User | undefined>;
-  updateUserStarsBalance(id: string, starsBalance: number): Promise<User | undefined>;
-  updateUserPreferredCurrency(id: string, currency: string): Promise<User | undefined>;
-  updateUserWallet(id: string, walletAddress: string): Promise<User | undefined>;
-  updateUserReferralCode(id: string, referralCode: string): Promise<User | undefined>;
-  incrementReferralCount(id: string): Promise<User | undefined>;
-  updateUserAdmin(id: string, isAdmin: boolean): Promise<User | undefined>;
-  createBet(bet: InsertBet): Promise<Bet>;
-  getUserBets(odejs: string, limit?: number): Promise<Bet[]>;
-  getRecentBets(limit?: number): Promise<Bet[]>;
-  createWithdrawal(withdrawal: InsertWithdrawal): Promise<Withdrawal>;
-  getPendingWithdrawals(): Promise<Withdrawal[]>;
-  getAllWithdrawals(): Promise<Withdrawal[]>;
-  processWithdrawal(id: string, status: string, processedBy: string): Promise<Withdrawal | undefined>;
-  getSettings(): Promise<Settings>;
-  updateWinRate(winRatePercent: number, updatedBy: string): Promise<Settings>;
-  updateLuxeRtp(luxeRtpPercent: number, updatedBy: string): Promise<Settings>;
-  updateMinedropRtp(minedropRtpPercent: number, updatedBy: string): Promise<Settings>;
-  updateWinLimitSettings(settings: {
-    winLimitEnabled?: boolean;
-    maxWinMultiplier?: number;
-    maxAbsoluteWin?: number;
-    lossRecoveryPercent?: number;
-  }, updatedBy: string): Promise<Settings>;
-  getAllUsers(): Promise<User[]>;
-  // Promo codes
-  getPromoCode(code: string): Promise<PromoCode | undefined>;
-  getPromoCodeById(id: string): Promise<PromoCode | undefined>;
-  createPromoCode(promoCode: InsertPromoCode): Promise<PromoCode>;
-  getAllPromoCodes(): Promise<PromoCode[]>;
-  incrementPromoCodeUsage(id: string): Promise<PromoCode | undefined>;
-  checkPromoCodeUsage(odejs: string, promoCodeId: string): Promise<boolean>;
-  recordPromoCodeUsage(odejs: string, promoCodeId: string): Promise<PromoCodeUsage>;
-  // User activity & balance history
-  updateLastSeen(id: string): Promise<User | undefined>;
-  getRecentlyActiveUsers(): Promise<User[]>;
-  addBalanceHistory(odejs: string, amount: number, balanceAfter: number, type: string, description?: string): Promise<BalanceHistory>;
-  getBalanceHistory(odejs: string, limit?: number): Promise<BalanceHistory[]>;
-  getAllBalanceHistory(limit?: number): Promise<BalanceHistory[]>;
-  getUserWithdrawals(odejs: string): Promise<Withdrawal[]>;
-  // Poker
-  getPokerTables(): Promise<PokerTable[]>;
-  getPokerTable(id: string): Promise<PokerTable | undefined>;
-  getTableSeats(tableId: string): Promise<PokerSeat[]>;
-  getPlayerSeat(tableId: string, odejs: string): Promise<PokerSeat | undefined>;
-  getPlayerSeats(odejs: string): Promise<PokerSeat[]>;
-  addPlayerToTable(tableId: string, odejs: string, seatNumber: number, chipStack: number): Promise<PokerSeat>;
-  removePlayerFromTable(tableId: string, odejs: string): Promise<void>;
-  updateTablePlayerCount(tableId: string, count: number): Promise<void>;
-  updatePlayerChipStack(tableId: string, odejs: string, chipStack: number): Promise<void>;
-  updateSeatChipStack(tableId: string, seatNumber: number, chipStack: number): Promise<void>;
-  updateBalance(odejs: string, amount: number, type: string, description?: string): Promise<User | undefined>;
-  updateBalanceWithCurrency(odejs: string, amount: number, currency: "usd" | "stars", type: string, description?: string): Promise<User | undefined>;
-  getUserBalance(odejs: string, currency: "usd" | "stars"): Promise<number>;
-  setUserBalance(odejs: string, balance: number, currency: "usd" | "stars"): Promise<User | undefined>;
-  // Atomic seat acquisition to prevent race conditions
-  acquireSeat(tableId: string, odejs: string, seatNumber: number, chipStack: number): Promise<{ success: boolean; seat?: PokerSeat; error?: string; existingSeat?: PokerSeat }>;
-  // Referral commission
-  processReferralCommission(userId: string, lostAmount: number): Promise<void>;
-  withdrawReferralBalance(userId: string): Promise<{ success: boolean; error?: string; newBalance?: number; newReferralBalance?: number }>;
-  // Tournaments
-  getTournaments(): Promise<Tournament[]>;
-  getActiveTournaments(): Promise<Tournament[]>;
-  getTournament(id: string): Promise<Tournament | undefined>;
-  createTournament(tournament: InsertTournament): Promise<Tournament>;
-  updateTournamentStatus(id: string, status: string): Promise<Tournament | undefined>;
-  updateTournamentPlayers(id: string, delta: number): Promise<Tournament | undefined>;
-  getTournamentEntries(tournamentId: string): Promise<TournamentEntry[]>;
-  getTournamentEntry(tournamentId: string, userId: string): Promise<TournamentEntry | undefined>;
-  joinTournament(tournamentId: string, userId: string): Promise<TournamentEntry>;
-  updateTournamentScore(tournamentId: string, userId: string, wagered: number, isWin: boolean): Promise<TournamentEntry | undefined>;
-  // VIP Chat
-  getChatMessages(limit?: number): Promise<ChatMessage[]>;
-  createChatMessage(message: InsertChatMessage): Promise<ChatMessage>;
-  getLastUserMessage(odejs: string): Promise<ChatMessage | undefined>;
-  deleteChatMessage(id: string): Promise<boolean>;
-  // Games disable
-  updateGamesDisabled(disabled: boolean, message: string | null, updatedBy: string): Promise<Settings>;
-  updateUserVipStatus(id: string, isVip: boolean): Promise<User | undefined>;
-  updateUserVipTier(id: string, vipTier: string): Promise<User | undefined>;
-  // Daily wheel
-  spinWheel(id: string, prize: number): Promise<{ success: boolean; user?: User; error?: string; nextSpinAt?: Date }>;
-  // VIP Tier system
-  processDeposit(id: string, amount: number): Promise<User | undefined>;
-  // Settings
-  updateDepositLink(depositLink: string, updatedBy: string): Promise<Settings>;
-  updateDepositAddresses(ton: string | null, trc20: string | null, updatedBy: string): Promise<Settings>;
-  updateTelegramChannelLink(link: string | null, updatedBy: string): Promise<Settings>;
-  // Poker Bot Settings
-  updatePokerBotSettings(settings: {
-    pokerBotsEnabled?: boolean;
-    pokerBotJoinMode?: string;
-    pokerBot1Name?: string;
-    pokerBot2Name?: string;
-    pokerBot3Name?: string;
-    pokerBot1Style?: string;
-    pokerBot2Style?: string;
-    pokerBot3Style?: string;
-    pokerBot1Enabled?: boolean;
-    pokerBot2Enabled?: boolean;
-    pokerBot3Enabled?: boolean;
-    pokerBotWinRate?: number;
-    // Budget tracking
-    pokerBot1BudgetUsed?: number;
-    pokerBot2BudgetUsed?: number;
-    pokerBot3BudgetUsed?: number;
-    pokerBotBudgetResetDate?: string;
-  }, updatedBy: string): Promise<Settings>;
-  // Raffles (Розыгрыши)
-  getRaffles(): Promise<Raffle[]>;
-  getActiveRaffle(): Promise<Raffle | undefined>;
-  getRaffle(id: string): Promise<Raffle | undefined>;
-  createRaffle(raffle: InsertRaffle): Promise<Raffle>;
-  updateRaffleStatus(id: string, status: string): Promise<Raffle | undefined>;
-  activateRaffle(id: string): Promise<Raffle | undefined>;
-  endRaffle(id: string, endedBy: string): Promise<Raffle | undefined>;
-  getRaffleEntries(raffleId: string): Promise<RaffleEntry[]>;
-  getRaffleEntry(raffleId: string, odejs: string): Promise<RaffleEntry | undefined>;
-  joinRaffle(entry: InsertRaffleEntry): Promise<RaffleEntry>;
-  updateRaffleParticipants(id: string, delta: number): Promise<Raffle | undefined>;
-  getRaffleWinners(raffleId: string): Promise<RaffleWinner[]>;
-  addRaffleWinner(raffleId: string, odejs: string, username: string | null, firstName: string | null, rank: number, prizeNote?: string): Promise<RaffleWinner>;
-  drawRaffleWinners(raffleId: string, endedBy: string): Promise<RaffleWinner[]>;
-  // Slot session profit tracking
-  getUserSlotSession(odejs: string, gameType: string): Promise<any | undefined>;
-  createUserSlotSession(odejs: string, gameType: string): Promise<any>;
-  updateUserSlotSession(odejs: string, gameType: string, wagered: number, won: number, profit: number): Promise<void>;
+export class InsufficientFundsError extends Error {
+  constructor(message = "Insufficient balance") {
+    super(message);
+    this.name = "InsufficientFundsError";
+  }
 }
 
-export class DatabaseStorage implements IStorage {
+export class NotFoundError extends Error {
+  constructor(message = "Not found") {
+    super(message);
+    this.name = "NotFoundError";
+  }
+}
+
+export class ConflictError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ConflictError";
+  }
+}
+
+// Stars are converted at this rate everywhere (50 Stars = $1)
+export const STARS_PER_USD = 50;
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type Executor = typeof db | Tx;
+
+const MAX_LIST_LIMIT = 100;
+export function clampLimit(value: unknown, fallback: number, max = MAX_LIST_LIMIT): number {
+  const parsed = typeof value === "string" ? parseInt(value, 10) : typeof value === "number" ? value : NaN;
+  if (!Number.isFinite(parsed) || parsed <= 0) return fallback;
+  return Math.min(Math.floor(parsed), max);
+}
+
+function isUniqueViolation(error: any): boolean {
+  return error?.code === "23505";
+}
+
+export class DatabaseStorage {
+  // ============ USERS ============
+
   async getUser(id: string): Promise<User | undefined> {
     const [user] = await db.select().from(users).where(eq(users.id, id));
     return user;
@@ -165,23 +78,43 @@ export class DatabaseStorage implements IStorage {
     return user;
   }
 
+  /** A-07: create on first login, refresh profile fields from verified initData on every login. */
+  async upsertTelegramUser(profile: {
+    telegramId: string;
+    username: string | null;
+    firstName: string | null;
+    lastName: string | null;
+    photoUrl: string | null;
+    isAdmin?: boolean;
+  }): Promise<User> {
+    const update: Partial<User> = {
+      username: profile.username,
+      firstName: profile.firstName,
+      lastName: profile.lastName,
+      photoUrl: profile.photoUrl,
+      lastSeenAt: new Date(),
+    };
+    if (profile.isAdmin) update.isAdmin = true;
+
+    const [user] = await db
+      .insert(users)
+      .values({
+        telegramId: profile.telegramId,
+        username: profile.username,
+        firstName: profile.firstName,
+        lastName: profile.lastName,
+        photoUrl: profile.photoUrl,
+        balance: 1,
+        isAdmin: profile.isAdmin === true,
+      })
+      .onConflictDoUpdate({ target: users.telegramId, set: update })
+      .returning();
+    return user;
+  }
+
   async deleteUser(id: string): Promise<boolean> {
-    try {
-      await db.delete(users).where(eq(users.id, id));
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  async updateUserBalance(id: string, balance: number): Promise<User | undefined> {
-    const [user] = await db.update(users).set({ balance }).where(eq(users.id, id)).returning();
-    return user;
-  }
-
-  async updateUserStarsBalance(id: string, starsBalance: number): Promise<User | undefined> {
-    const [user] = await db.update(users).set({ starsBalance }).where(eq(users.id, id)).returning();
-    return user;
+    const result = await db.delete(users).where(eq(users.id, id)).returning({ id: users.id });
+    return result.length > 0;
   }
 
   async updateUserPreferredCurrency(id: string, currency: string): Promise<User | undefined> {
@@ -194,17 +127,10 @@ export class DatabaseStorage implements IStorage {
     return user;
   }
 
-  async updateUserReferralCode(id: string, referralCode: string): Promise<User | undefined> {
-    const [user] = await db.update(users).set({ referralCode }).where(eq(users.id, id)).returning();
-    return user;
-  }
-
-  async incrementReferralCount(id: string): Promise<User | undefined> {
-    const currentUser = await this.getUser(id);
-    if (!currentUser) return undefined;
-    const newCount = (currentUser.referralCount || 0) + 1;
-    const [user] = await db.update(users).set({ referralCount: newCount }).where(eq(users.id, id)).returning();
-    return user;
+  /** Sets the referral code only if the user has none yet. */
+  async ensureReferralCode(id: string, code: string): Promise<User | undefined> {
+    await db.update(users).set({ referralCode: code }).where(and(eq(users.id, id), isNull(users.referralCode)));
+    return this.getUser(id);
   }
 
   async updateUserAdmin(id: string, isAdmin: boolean): Promise<User | undefined> {
@@ -212,141 +138,16 @@ export class DatabaseStorage implements IStorage {
     return user;
   }
 
-  async createBet(insertBet: InsertBet): Promise<Bet> {
-    const [bet] = await db.insert(bets).values(insertBet).returning();
-    return bet;
-  }
-
-  async getUserBets(odejs: string, limit: number = 10): Promise<Bet[]> {
-    return db.select().from(bets).where(eq(bets.odejs, odejs)).orderBy(desc(bets.createdAt)).limit(limit);
-  }
-
-  async getRecentBets(limit: number = 20): Promise<Bet[]> {
-    return db.select().from(bets).orderBy(desc(bets.createdAt)).limit(limit);
-  }
-
-  async createWithdrawal(insertWithdrawal: InsertWithdrawal): Promise<Withdrawal> {
-    const [withdrawal] = await db.insert(withdrawals).values(insertWithdrawal).returning();
-    return withdrawal;
-  }
-
-  async getPendingWithdrawals(): Promise<Withdrawal[]> {
-    return db.select().from(withdrawals).where(eq(withdrawals.status, "pending")).orderBy(desc(withdrawals.createdAt));
-  }
-
-  async getAllWithdrawals(): Promise<Withdrawal[]> {
-    return db.select().from(withdrawals).orderBy(desc(withdrawals.createdAt));
-  }
-
-  async processWithdrawal(id: string, status: string, processedBy: string): Promise<Withdrawal | undefined> {
-    const [withdrawal] = await db.update(withdrawals)
-      .set({ status, processedBy, processedAt: new Date() })
-      .where(eq(withdrawals.id, id))
+  async updateUserVipTier(id: string, vipTier: string): Promise<User | undefined> {
+    const [updated] = await db.update(users)
+      .set({ vipTier, isVip: hasVipChatAccess(vipTier) })
+      .where(eq(users.id, id))
       .returning();
-    return withdrawal;
-  }
-
-  async getSettings(): Promise<Settings> {
-    const [existing] = await db.select().from(settings).where(eq(settings.id, "global"));
-    if (existing) return existing;
-    const [newSettings] = await db.insert(settings).values({ id: "global", winRatePercent: 50 }).returning();
-    return newSettings;
-  }
-
-  async updateWinRate(winRatePercent: number, updatedBy: string): Promise<Settings> {
-    const [updated] = await db.update(settings)
-      .set({ winRatePercent, updatedBy, updatedAt: new Date() })
-      .where(eq(settings.id, "global"))
-      .returning();
-    if (updated) return updated;
-    const [newSettings] = await db.insert(settings).values({ id: "global", winRatePercent, updatedBy }).returning();
-    return newSettings;
-  }
-
-  async updateLuxeRtp(luxeRtpPercent: number, updatedBy: string): Promise<Settings> {
-    const [updated] = await db.update(settings)
-      .set({ luxeRtpPercent, updatedBy, updatedAt: new Date() })
-      .where(eq(settings.id, "global"))
-      .returning();
-    if (updated) return updated;
-    const [newSettings] = await db.insert(settings).values({ id: "global", luxeRtpPercent, updatedBy, winRatePercent: 50 }).returning();
-    return newSettings;
-  }
-
-  async updateMinedropRtp(minedropRtpPercent: number, updatedBy: string): Promise<Settings> {
-    const [updated] = await db.update(settings)
-      .set({ minedropRtpPercent, updatedBy, updatedAt: new Date() })
-      .where(eq(settings.id, "global"))
-      .returning();
-    if (updated) return updated;
-    const [newSettings] = await db.insert(settings).values({ id: "global", minedropRtpPercent, updatedBy, winRatePercent: 50 }).returning();
-    return newSettings;
-  }
-
-  async updateWinLimitSettings(limitSettings: {
-    winLimitEnabled?: boolean;
-    maxWinMultiplier?: number;
-    maxAbsoluteWin?: number;
-    lossRecoveryPercent?: number;
-  }, updatedBy: string): Promise<Settings> {
-    const updateData: Partial<Settings> = { updatedBy, updatedAt: new Date() };
-    if (limitSettings.winLimitEnabled !== undefined) updateData.winLimitEnabled = limitSettings.winLimitEnabled;
-    if (limitSettings.maxWinMultiplier !== undefined) updateData.maxWinMultiplier = limitSettings.maxWinMultiplier;
-    if (limitSettings.maxAbsoluteWin !== undefined) updateData.maxAbsoluteWin = limitSettings.maxAbsoluteWin;
-    if (limitSettings.lossRecoveryPercent !== undefined) updateData.lossRecoveryPercent = limitSettings.lossRecoveryPercent;
-    
-    const [updated] = await db.update(settings)
-      .set(updateData)
-      .where(eq(settings.id, "global"))
-      .returning();
-    if (updated) return updated;
-    const [newSettings] = await db.insert(settings).values({ id: "global", ...updateData, winRatePercent: 50 }).returning();
-    return newSettings;
+    return updated;
   }
 
   async getAllUsers(): Promise<User[]> {
     return db.select().from(users).orderBy(desc(users.balance));
-  }
-
-  // Promo codes
-  async getPromoCode(code: string): Promise<PromoCode | undefined> {
-    const [promo] = await db.select().from(promoCodes).where(eq(promoCodes.code, code));
-    return promo;
-  }
-
-  async getPromoCodeById(id: string): Promise<PromoCode | undefined> {
-    const [promo] = await db.select().from(promoCodes).where(eq(promoCodes.id, id));
-    return promo;
-  }
-
-  async createPromoCode(insertPromoCode: InsertPromoCode): Promise<PromoCode> {
-    const [promo] = await db.insert(promoCodes).values(insertPromoCode).returning();
-    return promo;
-  }
-
-  async getAllPromoCodes(): Promise<PromoCode[]> {
-    return db.select().from(promoCodes).orderBy(desc(promoCodes.createdAt));
-  }
-
-  async incrementPromoCodeUsage(id: string): Promise<PromoCode | undefined> {
-    const current = await this.getPromoCodeById(id);
-    if (!current) return undefined;
-    const [promo] = await db.update(promoCodes)
-      .set({ currentUses: (current.currentUses || 0) + 1 })
-      .where(eq(promoCodes.id, id))
-      .returning();
-    return promo;
-  }
-
-  async checkPromoCodeUsage(odejs: string, promoCodeId: string): Promise<boolean> {
-    const [usage] = await db.select().from(promoCodeUsage)
-      .where(and(eq(promoCodeUsage.odejs, odejs), eq(promoCodeUsage.promoCodeId, promoCodeId)));
-    return !!usage;
-  }
-
-  async recordPromoCodeUsage(odejs: string, promoCodeId: string): Promise<PromoCodeUsage> {
-    const [usage] = await db.insert(promoCodeUsage).values({ odejs, promoCodeId }).returning();
-    return usage;
   }
 
   async updateLastSeen(id: string): Promise<User | undefined> {
@@ -360,24 +161,555 @@ export class DatabaseStorage implements IStorage {
     return db.select().from(users).where(gte(users.lastSeenAt, today)).orderBy(desc(users.lastSeenAt));
   }
 
-  async addBalanceHistory(odejs: string, amount: number, balanceAfter: number, type: string, description?: string): Promise<BalanceHistory> {
-    const [history] = await db.insert(balanceHistory).values({ odejs, amount, balanceAfter, type, description }).returning();
+  // ============ BALANCE (D-01, D-03, D-06) ============
+
+  async getUserBalance(odejs: string, currency: Currency): Promise<number> {
+    const user = await this.getUser(odejs);
+    if (!user) return 0;
+    return currency === "stars" ? (user.starsBalance || 0) : user.balance;
+  }
+
+  /**
+   * The only way balances change. One atomic UPDATE (balance = balance + delta) that refuses to go
+   * below zero, plus a balance_history row. Throws InsufficientFundsError instead of clamping.
+   */
+  async adjustBalance(
+    userId: string,
+    delta: number,
+    currency: Currency,
+    type: string,
+    description?: string,
+    executor: Executor = db,
+  ): Promise<User> {
+    if (!Number.isFinite(delta)) throw new Error("Invalid balance delta");
+    const amount = roundMoney(delta);
+    const column = currency === "stars" ? users.starsBalance : users.balance;
+
+    const [user] = await executor
+      .update(users)
+      .set(currency === "stars"
+        ? { starsBalance: sql`${users.starsBalance} + ${amount}` }
+        : { balance: sql`${users.balance} + ${amount}` })
+      .where(and(eq(users.id, userId), sql`${column} + ${amount} >= 0`))
+      .returning();
+
+    if (!user) {
+      const [exists] = await executor.select({ id: users.id }).from(users).where(eq(users.id, userId));
+      if (!exists) throw new NotFoundError("User not found");
+      throw new InsufficientFundsError();
+    }
+
+    if (amount !== 0) {
+      await executor.insert(balanceHistory).values({
+        odejs: userId,
+        currency,
+        amount,
+        balanceAfter: currency === "stars" ? user.starsBalance : user.balance,
+        type,
+        description: description ?? null,
+      });
+    }
+    return user;
+  }
+
+  /** Back-compat helpers (USD). */
+  async updateBalance(odejs: string, amount: number, type: string, description?: string): Promise<User> {
+    return this.adjustBalance(odejs, amount, "usd", type, description);
+  }
+
+  async updateBalanceWithCurrency(odejs: string, amount: number, currency: Currency, type: string, description?: string): Promise<User> {
+    return this.adjustBalance(odejs, amount, currency, type, description);
+  }
+
+  /** Admin correction to an absolute value; recorded as a delta in the history. */
+  async adminSetBalance(userId: string, target: number, currency: Currency, adminId: string): Promise<User> {
+    if (!Number.isFinite(target) || target < 0) throw new Error("Invalid balance");
+    return db.transaction(async (tx) => {
+      const [current] = await tx.select().from(users).where(eq(users.id, userId)).for("update");
+      if (!current) throw new NotFoundError("User not found");
+      const before = currency === "stars" ? current.starsBalance : current.balance;
+      const delta = roundMoney(target - before);
+      return this.adjustBalance(userId, delta, currency, "admin_adjustment", `Admin ${adminId} set balance to ${target}`, tx);
+    });
+  }
+
+  async addBalanceHistory(odejs: string, amount: number, balanceAfter: number, type: string, description?: string, currency: string = "usd"): Promise<BalanceHistory> {
+    const [history] = await db.insert(balanceHistory).values({ odejs, currency, amount, balanceAfter, type, description }).returning();
     return history;
   }
 
   async getBalanceHistory(odejs: string, limit: number = 50): Promise<BalanceHistory[]> {
-    return db.select().from(balanceHistory).where(eq(balanceHistory.odejs, odejs)).orderBy(desc(balanceHistory.createdAt)).limit(limit);
+    return db.select().from(balanceHistory).where(eq(balanceHistory.odejs, odejs)).orderBy(desc(balanceHistory.createdAt)).limit(clampLimit(limit, 50));
   }
 
   async getAllBalanceHistory(limit: number = 100): Promise<BalanceHistory[]> {
-    return db.select().from(balanceHistory).orderBy(desc(balanceHistory.createdAt)).limit(limit);
+    return db.select().from(balanceHistory).orderBy(desc(balanceHistory.createdAt)).limit(clampLimit(limit, 100));
+  }
+
+  // ============ BETS ============
+
+  async createBet(insertBet: InsertBet): Promise<Bet> {
+    const [bet] = await db.insert(bets).values(insertBet).returning();
+    return bet;
+  }
+
+  async getUserBets(odejs: string, limit: number = 10): Promise<Bet[]> {
+    return db.select().from(bets).where(eq(bets.odejs, odejs)).orderBy(desc(bets.createdAt)).limit(clampLimit(limit, 10));
+  }
+
+  async getRecentBets(limit: number = 20): Promise<Bet[]> {
+    return db.select().from(bets).orderBy(desc(bets.createdAt)).limit(clampLimit(limit, 20));
+  }
+
+  async getTotalWagered(odejs: string): Promise<number> {
+    const [row] = await db
+      .select({ total: sql<string>`coalesce(sum(${bets.amount}), 0)` })
+      .from(bets)
+      .where(eq(bets.odejs, odejs));
+    return Number(row?.total ?? 0);
+  }
+
+  // ============ GAME ROUNDS (server-held state) ============
+
+  async createGameRound(userId: string, gameType: string, currency: Currency, betAmount: number, state: unknown): Promise<GameRound> {
+    const [round] = await db.insert(gameRounds).values({
+      odejs: userId,
+      gameType,
+      currency,
+      betAmount,
+      state: JSON.stringify(state),
+    }).returning();
+    return round;
+  }
+
+  /** Debits the bet and opens the round in one transaction. */
+  async startGameRound(userId: string, gameType: string, currency: Currency, betAmount: number, state: unknown, cost: number = betAmount): Promise<{ round: GameRound; user: User }> {
+    return db.transaction(async (tx) => {
+      const user = await this.adjustBalance(userId, -cost, currency, "bet", `${gameType} bet`, tx);
+      const [round] = await tx.insert(gameRounds).values({
+        odejs: userId,
+        gameType,
+        currency,
+        betAmount,
+        state: JSON.stringify(state),
+      }).returning();
+      return { round, user };
+    });
+  }
+
+  async getGameRound(id: string, userId: string): Promise<GameRound | undefined> {
+    const [round] = await db.select().from(gameRounds).where(and(eq(gameRounds.id, id), eq(gameRounds.odejs, userId)));
+    return round;
+  }
+
+  async getActiveGameRound(userId: string, gameType: string): Promise<GameRound | undefined> {
+    const [round] = await db.select().from(gameRounds)
+      .where(and(eq(gameRounds.odejs, userId), eq(gameRounds.gameType, gameType), eq(gameRounds.status, "active")))
+      .orderBy(desc(gameRounds.createdAt))
+      .limit(1);
+    return round;
+  }
+
+  /** Optimistic update of an active round's state; returns false if the round is no longer active. */
+  async updateGameRoundState(id: string, state: unknown): Promise<boolean> {
+    const result = await db.update(gameRounds)
+      .set({ state: JSON.stringify(state), updatedAt: new Date() })
+      .where(and(eq(gameRounds.id, id), eq(gameRounds.status, "active")))
+      .returning({ id: gameRounds.id });
+    return result.length > 0;
+  }
+
+  /** Compare-and-swap of the state: succeeds only if nobody changed the round since it was read. */
+  async casGameRoundState(id: string, previousState: string, state: unknown): Promise<boolean> {
+    const result = await db.update(gameRounds)
+      .set({ state: JSON.stringify(state), updatedAt: new Date() })
+      .where(and(eq(gameRounds.id, id), eq(gameRounds.status, "active"), eq(gameRounds.state, previousState)))
+      .returning({ id: gameRounds.id });
+    return result.length > 0;
+  }
+
+  /**
+   * Closes an active round exactly once and pays the payout in the same transaction.
+   * Returns null if the round was already closed (double cashout / replay).
+   */
+  async closeGameRound(id: string, status: "won" | "lost" | "refunded", payout: number, state?: unknown): Promise<{ round: GameRound; user: User | null } | null> {
+    return db.transaction(async (tx) => {
+      const set: Record<string, unknown> = { status, payout: roundMoney(payout), updatedAt: new Date() };
+      if (state !== undefined) set.state = JSON.stringify(state);
+      const [round] = await tx.update(gameRounds)
+        .set(set)
+        .where(and(eq(gameRounds.id, id), eq(gameRounds.status, "active")))
+        .returning();
+      if (!round) return null;
+
+      let user: User | null = null;
+      if (payout > 0) {
+        const type = status === "refunded" ? "refund" : "win";
+        user = await this.adjustBalance(round.odejs, payout, round.currency as Currency, type, `${round.gameType} ${type}`, tx);
+      }
+      return { round, user };
+    });
+  }
+
+  /** On startup: refund the stake of rounds that were left open by a restart or a vanished client. */
+  async refundStaleGameRounds(olderThanMinutes: number): Promise<number> {
+    const cutoff = new Date(Date.now() - olderThanMinutes * 60 * 1000);
+    const stale = await db.select().from(gameRounds)
+      .where(and(eq(gameRounds.status, "active"), sql`${gameRounds.updatedAt} < ${cutoff}`));
+    let refunded = 0;
+    for (const round of stale) {
+      const result = await this.closeGameRound(round.id, "refunded", round.betAmount);
+      if (result) refunded++;
+    }
+    return refunded;
+  }
+
+  // ============ WITHDRAWALS ============
+
+  /** Debit and withdrawal request in one transaction (no double withdraw). */
+  async requestWithdrawal(userId: string, amount: number, walletAddress: string): Promise<{ withdrawal: Withdrawal; user: User }> {
+    return db.transaction(async (tx) => {
+      const user = await this.adjustBalance(userId, -amount, "usd", "withdraw", "Withdrawal request", tx);
+      const [withdrawal] = await tx.insert(withdrawals).values({ odejs: userId, amount, walletAddress, status: "pending" }).returning();
+      return { withdrawal, user };
+    });
+  }
+
+  async getPendingWithdrawals(): Promise<Withdrawal[]> {
+    return db.select().from(withdrawals).where(eq(withdrawals.status, "pending")).orderBy(desc(withdrawals.createdAt));
+  }
+
+  async getAllWithdrawals(): Promise<Withdrawal[]> {
+    return db.select().from(withdrawals).orderBy(desc(withdrawals.createdAt)).limit(500);
   }
 
   async getUserWithdrawals(odejs: string): Promise<Withdrawal[]> {
     return db.select().from(withdrawals).where(eq(withdrawals.odejs, odejs)).orderBy(desc(withdrawals.createdAt));
   }
 
-  // ============ POKER FUNCTIONS ============
+  /** Only a pending withdrawal can be processed, and only once; rejection refunds atomically. */
+  async processWithdrawal(id: string, status: "approved" | "rejected", processedBy: string): Promise<Withdrawal | undefined> {
+    return db.transaction(async (tx) => {
+      const [withdrawal] = await tx.update(withdrawals)
+        .set({ status, processedBy, processedAt: new Date() })
+        .where(and(eq(withdrawals.id, id), eq(withdrawals.status, "pending")))
+        .returning();
+      if (!withdrawal) return undefined;
+      if (status === "rejected") {
+        await this.adjustBalance(withdrawal.odejs, withdrawal.amount, "usd", "withdraw_refund", "Withdrawal rejected", tx);
+      }
+      return withdrawal;
+    });
+  }
+
+  // ============ DEPOSITS (G-03) ============
+
+  async createDeposit(userId: string, network: string, amount: number, txHash: string): Promise<Deposit> {
+    try {
+      const [deposit] = await db.insert(deposits).values({ odejs: userId, network, amount, txHash }).returning();
+      return deposit;
+    } catch (error) {
+      if (isUniqueViolation(error)) throw new ConflictError("This transaction was already submitted");
+      throw error;
+    }
+  }
+
+  async getUserDeposits(userId: string): Promise<Deposit[]> {
+    return db.select().from(deposits).where(eq(deposits.odejs, userId)).orderBy(desc(deposits.createdAt)).limit(50);
+  }
+
+  async getDeposits(status?: string): Promise<Deposit[]> {
+    const query = db.select().from(deposits);
+    const rows = status ? await query.where(eq(deposits.status, status)).orderBy(desc(deposits.createdAt)).limit(200)
+      : await query.orderBy(desc(deposits.createdAt)).limit(200);
+    return rows;
+  }
+
+  /** Admin confirms the on-chain transaction; only then is the balance credited. */
+  async processCryptoDeposit(id: string, approve: boolean, adminId: string, creditedAmount?: number): Promise<Deposit | undefined> {
+    return db.transaction(async (tx) => {
+      const set: Partial<Deposit> = {
+        status: approve ? "approved" : "rejected",
+        processedAt: new Date(),
+        processedBy: adminId,
+      };
+      if (approve && creditedAmount !== undefined) set.amount = roundMoney(creditedAmount);
+      const [deposit] = await tx.update(deposits)
+        .set(set)
+        .where(and(eq(deposits.id, id), eq(deposits.status, "pending")))
+        .returning();
+      if (!deposit) return undefined;
+      if (approve && deposit.amount > 0) {
+        await this.adjustBalance(deposit.odejs, deposit.amount, "usd", "deposit", `${deposit.network.toUpperCase()} deposit ${deposit.txHash}`, tx);
+        await this.recordDepositTotals(deposit.odejs, deposit.amount, tx);
+      }
+      return deposit;
+    });
+  }
+
+  /** VIP tier tracking. D-07: only positive deposits count. */
+  async recordDepositTotals(id: string, amount: number, executor: Executor = db): Promise<User | undefined> {
+    if (!(amount > 0)) return this.getUser(id);
+    const [user] = await executor.update(users)
+      .set({ totalDeposited: sql`coalesce(${users.totalDeposited}, 0) + ${roundMoney(amount)}` })
+      .where(eq(users.id, id))
+      .returning();
+    if (!user) return undefined;
+    const tier = calculateVipTier(user.totalDeposited || 0);
+    // Never downgrade a tier that an admin granted manually
+    const order = ["none", "gold", "diamond", "godOfWin"];
+    if (order.indexOf(tier) > order.indexOf(user.vipTier || "none")) {
+      const [updated] = await executor.update(users)
+        .set({ vipTier: tier, isVip: hasVipChatAccess(tier) })
+        .where(eq(users.id, id))
+        .returning();
+      return updated;
+    }
+    return user;
+  }
+
+  // ============ TELEGRAM STARS (T-02) ============
+
+  /** Credits a Stars payment once per charge id (unique in DB, survives restarts). Returns false for duplicates. */
+  async recordStarsPayment(userId: string, amount: number, chargeId: string): Promise<boolean> {
+    try {
+      return await db.transaction(async (tx) => {
+        await tx.insert(starsPayments).values({ odejs: userId, amount, chargeId });
+        await this.adjustBalance(userId, amount, "stars", "stars_deposit", `Telegram Stars payment ${chargeId}`, tx);
+        await this.recordDepositTotals(userId, amount / STARS_PER_USD, tx);
+        return true;
+      });
+    } catch (error) {
+      if (isUniqueViolation(error)) return false;
+      throw error;
+    }
+  }
+
+  async convertStarsToUsd(userId: string, starsAmount: number): Promise<User> {
+    return db.transaction(async (tx) => {
+      await this.adjustBalance(userId, -starsAmount, "stars", "stars_convert", `Converted ${starsAmount} Stars`, tx);
+      return this.adjustBalance(userId, roundMoney(starsAmount / STARS_PER_USD), "usd", "stars_convert", `From ${starsAmount} Stars`, tx);
+    });
+  }
+
+  // ============ SETTINGS ============
+
+  async getSettings(): Promise<Settings> {
+    const [existing] = await db.select().from(settings).where(eq(settings.id, "global"));
+    if (existing) return existing;
+    const [created] = await db.insert(settings).values({ id: "global", winRatePercent: 50 }).onConflictDoNothing().returning();
+    if (created) return created;
+    const [again] = await db.select().from(settings).where(eq(settings.id, "global"));
+    return again;
+  }
+
+  private async updateSettings(values: Partial<Settings>, updatedBy: string): Promise<Settings> {
+    await this.getSettings();
+    const [updated] = await db.update(settings)
+      .set({ ...values, updatedBy, updatedAt: new Date() })
+      .where(eq(settings.id, "global"))
+      .returning();
+    return updated;
+  }
+
+  async updateWinRate(winRatePercent: number, updatedBy: string): Promise<Settings> {
+    return this.updateSettings({ winRatePercent }, updatedBy);
+  }
+
+  async updateLuxeRtp(luxeRtpPercent: number, updatedBy: string): Promise<Settings> {
+    return this.updateSettings({ luxeRtpPercent }, updatedBy);
+  }
+
+  async updateMinedropRtp(minedropRtpPercent: number, updatedBy: string): Promise<Settings> {
+    return this.updateSettings({ minedropRtpPercent }, updatedBy);
+  }
+
+  async updateWinLimitSettings(limitSettings: {
+    winLimitEnabled?: boolean;
+    maxWinMultiplier?: number;
+    maxAbsoluteWin?: number;
+    lossRecoveryPercent?: number;
+  }, updatedBy: string): Promise<Settings> {
+    const values: Partial<Settings> = {};
+    if (limitSettings.winLimitEnabled !== undefined) values.winLimitEnabled = limitSettings.winLimitEnabled;
+    if (limitSettings.maxWinMultiplier !== undefined) values.maxWinMultiplier = limitSettings.maxWinMultiplier;
+    if (limitSettings.maxAbsoluteWin !== undefined) values.maxAbsoluteWin = limitSettings.maxAbsoluteWin;
+    if (limitSettings.lossRecoveryPercent !== undefined) values.lossRecoveryPercent = limitSettings.lossRecoveryPercent;
+    return this.updateSettings(values, updatedBy);
+  }
+
+  async updateGamesDisabled(disabled: boolean, message: string | null, updatedBy: string): Promise<Settings> {
+    return this.updateSettings({ gamesDisabled: disabled, gamesDisabledMessage: message }, updatedBy);
+  }
+
+  async updateDepositLink(depositLink: string, updatedBy: string): Promise<Settings> {
+    return this.updateSettings({ depositLink }, updatedBy);
+  }
+
+  async updateDepositAddresses(ton: string | null, trc20: string | null, updatedBy: string): Promise<Settings> {
+    return this.updateSettings({ depositAddressTon: ton, depositAddressTrc20: trc20 }, updatedBy);
+  }
+
+  async updateTelegramChannelLink(link: string | null, updatedBy: string): Promise<Settings> {
+    return this.updateSettings({ telegramChannelLink: link }, updatedBy);
+  }
+
+  async updatePokerBotSettings(botSettings: Partial<Pick<Settings,
+    | "pokerBotsEnabled" | "pokerBotJoinMode" | "pokerBot1Name" | "pokerBot2Name" | "pokerBot3Name"
+    | "pokerBot1Style" | "pokerBot2Style" | "pokerBot3Style" | "pokerBot1Enabled" | "pokerBot2Enabled"
+    | "pokerBot3Enabled" | "pokerBotWinRate" | "pokerBot1BudgetUsed" | "pokerBot2BudgetUsed"
+    | "pokerBot3BudgetUsed" | "pokerBotBudgetResetDate">>, updatedBy: string): Promise<Settings> {
+    const values = Object.fromEntries(Object.entries(botSettings).filter(([, v]) => v !== undefined)) as Partial<Settings>;
+    return this.updateSettings(values, updatedBy);
+  }
+
+  // ============ PROMO CODES ============
+
+  async getPromoCode(code: string): Promise<PromoCode | undefined> {
+    const [promo] = await db.select().from(promoCodes).where(eq(promoCodes.code, code));
+    return promo;
+  }
+
+  async createPromoCode(insertPromoCode: InsertPromoCode): Promise<PromoCode> {
+    try {
+      const [promo] = await db.insert(promoCodes).values(insertPromoCode).returning();
+      return promo;
+    } catch (error) {
+      if (isUniqueViolation(error)) throw new ConflictError("Promo code already exists");
+      throw error;
+    }
+  }
+
+  async getAllPromoCodes(): Promise<PromoCode[]> {
+    return db.select().from(promoCodes).orderBy(desc(promoCodes.createdAt));
+  }
+
+  /** Usage row (unique), usage counter (bounded) and credit in one transaction. */
+  async applyPromoCode(userId: string, code: string): Promise<{ promo: PromoCode; user: User }> {
+    return db.transaction(async (tx) => {
+      const [promo] = await tx.select().from(promoCodes).where(eq(promoCodes.code, code));
+      if (!promo) throw new NotFoundError("Промокод не найден");
+      if (!promo.isActive) throw new ConflictError("Промокод неактивен");
+
+      const [counted] = await tx.update(promoCodes)
+        .set({ currentUses: sql`coalesce(${promoCodes.currentUses}, 0) + 1` })
+        .where(and(
+          eq(promoCodes.id, promo.id),
+          sql`(coalesce(${promoCodes.maxUses}, 0) = 0 OR coalesce(${promoCodes.currentUses}, 0) < ${promoCodes.maxUses})`,
+        ))
+        .returning();
+      if (!counted) throw new ConflictError("Лимит использований промокода исчерпан");
+
+      try {
+        await tx.insert(promoCodeUsage).values({ odejs: userId, promoCodeId: promo.id });
+      } catch (error) {
+        if (isUniqueViolation(error)) throw new ConflictError("Вы уже использовали этот промокод");
+        throw error;
+      }
+
+      const currency: Currency = promo.rewardType === "stars" ? "stars" : "usd";
+      const user = await this.adjustBalance(userId, promo.bonusAmount, currency, "promo", `Promo code ${promo.code}`, tx);
+      return { promo, user };
+    });
+  }
+
+  // ============ REFERRALS (G-10, D-05) ============
+
+  static readonly REFERRAL_BONUS = 5;
+
+  /** referredBy is written atomically with the bonuses; a second application is impossible. */
+  async applyReferral(userId: string, referralCode: string): Promise<User> {
+    return db.transaction(async (tx) => {
+      const [referrer] = await tx.select().from(users).where(eq(users.referralCode, referralCode));
+      if (!referrer) throw new NotFoundError("Invalid referral code");
+      if (referrer.id === userId) throw new ConflictError("Cannot use your own referral code");
+
+      const [claimed] = await tx.update(users)
+        .set({ referredBy: referralCode })
+        .where(and(eq(users.id, userId), isNull(users.referredBy)))
+        .returning();
+      if (!claimed) throw new ConflictError("Already used a referral code");
+
+      const bonus = DatabaseStorage.REFERRAL_BONUS;
+      const user = await this.adjustBalance(userId, bonus, "usd", "referral_bonus", "Referral sign-up bonus", tx);
+      await this.adjustBalance(referrer.id, bonus, "usd", "referral_bonus", "Bonus for invited friend", tx);
+      await tx.update(users)
+        .set({
+          referralCount: sql`coalesce(${users.referralCount}, 0) + 1`,
+          referralEarned: sql`coalesce(${users.referralEarned}, 0) + ${bonus}`,
+        })
+        .where(eq(users.id, referrer.id));
+      return user;
+    });
+  }
+
+  async processReferralCommission(userId: string, lostAmount: number): Promise<void> {
+    if (!(lostAmount > 0)) return;
+    const user = await this.getUser(userId);
+    if (!user?.referredBy) return;
+
+    const commission = roundMoney(lostAmount * 0.15);
+    if (commission <= 0) return;
+
+    const [referrer] = await db.update(users)
+      .set({
+        referralBalance: sql`coalesce(${users.referralBalance}, 0) + ${commission}`,
+        referralEarned: sql`coalesce(${users.referralEarned}, 0) + ${commission}`,
+      })
+      .where(eq(users.referralCode, user.referredBy))
+      .returning();
+    if (!referrer) return;
+
+    await db.insert(balanceHistory).values({
+      odejs: referrer.id,
+      currency: "referral",
+      amount: commission,
+      balanceAfter: referrer.referralBalance || 0,
+      type: "referral_commission",
+      description: "15% commission from referral loss (referral balance)",
+    });
+  }
+
+  async withdrawReferralBalance(userId: string): Promise<{ success: boolean; error?: string; newBalance?: number; newReferralBalance?: number }> {
+    const MIN_REFERRAL_WITHDRAW = 50;
+    return db.transaction(async (tx) => {
+      const [user] = await tx.select().from(users).where(eq(users.id, userId)).for("update");
+      if (!user) return { success: false, error: "User not found" };
+      const referralBalance = user.referralBalance || 0;
+      if (referralBalance < MIN_REFERRAL_WITHDRAW) {
+        return { success: false, error: `Minimum $${MIN_REFERRAL_WITHDRAW} required. Current: $${referralBalance.toFixed(2)}` };
+      }
+      await tx.update(users).set({ referralBalance: 0 }).where(eq(users.id, userId));
+      const updated = await this.adjustBalance(userId, referralBalance, "usd", "referral_withdraw", `Transferred $${referralBalance.toFixed(2)} from referral earnings`, tx);
+      return { success: true, newBalance: updated.balance, newReferralBalance: 0 };
+    });
+  }
+
+  // ============ DAILY WHEEL ============
+
+  async spinWheel(id: string, prize: number): Promise<{ success: boolean; user?: User; error?: string; nextSpinAt?: Date }> {
+    return db.transaction(async (tx) => {
+      const [claimed] = await tx.update(users)
+        .set({ lastWheelSpin: new Date() })
+        .where(and(
+          eq(users.id, id),
+          or(isNull(users.lastWheelSpin), sql`${users.lastWheelSpin} <= now() - interval '24 hours'`),
+        ))
+        .returning();
+      if (!claimed) {
+        const [user] = await tx.select().from(users).where(eq(users.id, id));
+        if (!user) return { success: false, error: "User not found" };
+        const nextSpinAt = new Date(new Date(user.lastWheelSpin!).getTime() + 24 * 60 * 60 * 1000);
+        return { success: false, error: "Already spun today", nextSpinAt };
+      }
+      const user = prize > 0
+        ? await this.adjustBalance(id, prize, "usd", "wheel", `Daily wheel prize: $${prize}`, tx)
+        : claimed;
+      return { success: true, user };
+    });
+  }
+
+  // ============ POKER ============
 
   async getPokerTables(): Promise<PokerTable[]> {
     return db.select().from(pokerTables).where(eq(pokerTables.isActive, true)).orderBy(pokerTables.bigBlind);
@@ -400,106 +732,59 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getPlayerSeats(odejs: string): Promise<PokerSeat[]> {
-    return db.select().from(pokerSeats).where(
-      and(eq(pokerSeats.odejs, odejs), eq(pokerSeats.isActive, true))
-    );
+    return db.select().from(pokerSeats).where(and(eq(pokerSeats.odejs, odejs), eq(pokerSeats.isActive, true)));
   }
 
-  async addPlayerToTable(tableId: string, odejs: string, seatNumber: number, chipStack: number): Promise<PokerSeat> {
-    const [seat] = await db.insert(pokerSeats).values({
-      tableId,
-      odejs,
-      seatNumber,
-      chipStack,
-    }).returning();
-    return seat;
-  }
-
-  // Atomic seat acquisition using INSERT ON CONFLICT for true atomicity
-  async acquireSeat(tableId: string, odejs: string, seatNumber: number, chipStack: number): Promise<{ success: boolean; seat?: PokerSeat; error?: string; existingSeat?: PokerSeat }> {
+  /** Seat (unique partial indexes) and buy-in debit in one transaction. */
+  async acquireSeatWithBuyIn(tableId: string, tableName: string, odejs: string, seatNumber: number, buyIn: number): Promise<{ success: boolean; seat?: PokerSeat; error?: string; existingSeat?: PokerSeat }> {
     try {
-      // First check if player already has an active seat at this table
-      const existingPlayerSeat = await db.select().from(pokerSeats).where(
-        and(eq(pokerSeats.tableId, tableId), eq(pokerSeats.odejs, odejs), eq(pokerSeats.isActive, true))
-      );
-      
-      if (existingPlayerSeat.length > 0) {
-        return { 
-          success: false, 
-          error: "Already seated at this table", 
-          existingSeat: existingPlayerSeat[0] 
-        };
-      }
-
-      // Check if the target seat is already taken
-      const existingTargetSeat = await db.select().from(pokerSeats).where(
-        and(eq(pokerSeats.tableId, tableId), eq(pokerSeats.seatNumber, seatNumber), eq(pokerSeats.isActive, true))
-      );
-      
-      if (existingTargetSeat.length > 0) {
-        return { success: false, error: "Seat is taken" };
-      }
-
-      // Atomic INSERT - unique indexes will reject duplicates at DB level
-      const [seat] = await db.insert(pokerSeats).values({
-        tableId,
-        odejs,
-        seatNumber,
-        chipStack,
-      }).returning();
-
-      return { success: true, seat };
+      return await db.transaction(async (tx) => {
+        await this.adjustBalance(odejs, -buyIn, "usd", "poker_buyin", `Poker buy-in at ${tableName}`, tx);
+        const [seat] = await tx.insert(pokerSeats).values({ tableId, odejs, seatNumber, chipStack: buyIn }).returning();
+        return { success: true, seat };
+      });
     } catch (error: any) {
-      // Handle unique constraint violations from partial indexes
-      if (error.code === '23505') {
-        const errorDetail = error.detail || '';
-        const constraintName = error.constraint || '';
-        
-        // Player already seated (idx_active_player constraint)
-        if (errorDetail.includes('user_id') || constraintName.includes('active_player')) {
-          const playerSeat = await db.select().from(pokerSeats).where(
-            and(eq(pokerSeats.tableId, tableId), eq(pokerSeats.odejs, odejs), eq(pokerSeats.isActive, true))
-          );
-          if (playerSeat.length > 0) {
-            return { 
-              success: false, 
-              error: "Already seated at this table", 
-              existingSeat: playerSeat[0] 
-            };
-          }
-        }
-        
-        // Seat number was taken (idx_active_seat constraint) 
-        if (errorDetail.includes('seat_number') || constraintName.includes('active_seat')) {
-          return { success: false, error: "Seat was just taken by another player" };
-        }
-        
-        // Generic conflict - re-check player seat for recovery
-        const playerSeat = await db.select().from(pokerSeats).where(
-          and(eq(pokerSeats.tableId, tableId), eq(pokerSeats.odejs, odejs), eq(pokerSeats.isActive, true))
-        );
-        if (playerSeat.length > 0) {
-          return { 
-            success: false, 
-            error: "Already seated at this table", 
-            existingSeat: playerSeat[0] 
-          };
-        }
-        
-        return { success: false, error: "Seat conflict - please try again" };
+      if (error instanceof InsufficientFundsError) return { success: false, error: "Insufficient balance" };
+      if (isUniqueViolation(error)) {
+        const existingSeat = await this.getPlayerSeat(tableId, odejs);
+        if (existingSeat) return { success: false, error: "Already seated at this table", existingSeat };
+        return { success: false, error: "Seat was just taken by another player" };
       }
       throw error;
     }
   }
 
-  async removePlayerFromTable(tableId: string, odejs: string): Promise<void> {
-    await db.update(pokerSeats)
+  /** Deactivates the seat; returns true only for the call that actually removed it. */
+  async removePlayerFromTable(tableId: string, odejs: string): Promise<boolean> {
+    const rows = await db.update(pokerSeats)
       .set({ isActive: false })
-      .where(and(eq(pokerSeats.tableId, tableId), eq(pokerSeats.odejs, odejs)));
+      .where(and(eq(pokerSeats.tableId, tableId), eq(pokerSeats.odejs, odejs), eq(pokerSeats.isActive, true)))
+      .returning({ id: pokerSeats.id });
+    return rows.length > 0;
+  }
+
+  /** Leaves the table and returns `amount` to the balance in one transaction (exactly once). */
+  async cashOutSeat(tableId: string, odejs: string, amount: number): Promise<boolean> {
+    return db.transaction(async (tx) => {
+      const rows = await tx.update(pokerSeats)
+        .set({ isActive: false, chipStack: 0 })
+        .where(and(eq(pokerSeats.tableId, tableId), eq(pokerSeats.odejs, odejs), eq(pokerSeats.isActive, true)))
+        .returning({ id: pokerSeats.id });
+      if (rows.length === 0) return false;
+      if (amount > 0 && !odejs.startsWith("bot_")) {
+        await this.adjustBalance(odejs, amount, "usd", "poker_cashout", "Poker cashout", tx);
+      }
+      return true;
+    });
   }
 
   async updateTablePlayerCount(tableId: string, count: number): Promise<void> {
     await db.update(pokerTables).set({ currentPlayers: count }).where(eq(pokerTables.id, tableId));
+  }
+
+  async refreshTablePlayerCount(tableId: string): Promise<void> {
+    const seats = await this.getTableSeats(tableId);
+    await this.updateTablePlayerCount(tableId, seats.length);
   }
 
   async updatePlayerChipStack(tableId: string, odejs: string, chipStack: number): Promise<void> {
@@ -514,103 +799,69 @@ export class DatabaseStorage implements IStorage {
       .where(and(eq(pokerSeats.tableId, tableId), eq(pokerSeats.seatNumber, seatNumber), eq(pokerSeats.isActive, true)));
   }
 
-  async updateBalance(odejs: string, amount: number, type: string, description?: string): Promise<User | undefined> {
-    const user = await this.getUser(odejs);
-    if (!user) return undefined;
-    const newBalance = Math.max(0, user.balance + amount);
-    await this.updateUserBalance(odejs, newBalance);
-    await this.addBalanceHistory(odejs, amount, newBalance, type, description);
-    return this.getUser(odejs);
+  /** Rebuy debit and seat stack update in one transaction. */
+  async rebuySeat(tableId: string, tableName: string, odejs: string, amount: number): Promise<void> {
+    await db.transaction(async (tx) => {
+      await this.adjustBalance(odejs, -amount, "usd", "poker_rebuy", `Poker rebuy at ${tableName}`, tx);
+      await tx.update(pokerSeats)
+        .set({ chipStack: sql`${pokerSeats.chipStack} + ${roundMoney(amount)}` })
+        .where(and(eq(pokerSeats.tableId, tableId), eq(pokerSeats.odejs, odejs), eq(pokerSeats.isActive, true)));
+    });
   }
 
-  async updateBalanceWithCurrency(odejs: string, amount: number, currency: "usd" | "stars", type: string, description?: string): Promise<User | undefined> {
-    const user = await this.getUser(odejs);
-    if (!user) return undefined;
-    
-    if (currency === "stars") {
-      const newBalance = Math.max(0, (user.starsBalance || 0) + amount);
-      await db.update(users).set({ starsBalance: newBalance }).where(eq(users.id, odejs));
-      await this.addBalanceHistory(odejs, amount, newBalance, type, `[STARS] ${description || ""}`);
-    } else {
-      const newBalance = Math.max(0, user.balance + amount);
-      await this.updateUserBalance(odejs, newBalance);
-      await this.addBalanceHistory(odejs, amount, newBalance, type, description);
+  /** P-05: rake is persisted per hand so it survives restarts. */
+  async recordPokerHand(hand: { tableId: string; handNumber: number; smallBlind: number; bigBlind: number; pot: number; rake: number; communityCards: unknown; winners: unknown; dealerSeat: number }): Promise<void> {
+    await db.insert(pokerHands).values({
+      tableId: hand.tableId,
+      handNumber: hand.handNumber,
+      smallBlind: hand.smallBlind,
+      bigBlind: hand.bigBlind,
+      pot: roundMoney(hand.pot),
+      rake: roundMoney(hand.rake),
+      communityCards: JSON.stringify(hand.communityCards),
+      winners: JSON.stringify(hand.winners),
+      status: "finished",
+      dealerSeat: hand.dealerSeat,
+      finishedAt: new Date(),
+    });
+  }
+
+  async getTotalRake(): Promise<number> {
+    const [row] = await db.select({ total: sql<string>`coalesce(sum(${pokerHands.rake}), 0)` }).from(pokerHands);
+    return Number(row?.total ?? 0);
+  }
+
+  // ============ SPIN & GO (P-07) ============
+
+  /** Returns buy-ins that were charged for Spin&Go but never refunded (feature is disabled). Idempotent. */
+  async refundUnfinishedSpinGoBuyIns(): Promise<number> {
+    const rows = await db
+      .select({ userId: balanceHistory.odejs, net: sql<string>`sum(${balanceHistory.amount})` })
+      .from(balanceHistory)
+      .where(inArray(balanceHistory.type, ["spingo_buyin", "spingo_refund"]))
+      .groupBy(balanceHistory.odejs);
+    let refunded = 0;
+    for (const row of rows) {
+      const net = Number(row.net);
+      if (net < 0) {
+        const exists = await this.getUser(row.userId);
+        if (!exists) continue;
+        await this.adjustBalance(row.userId, -net, "usd", "spingo_refund", "Spin&Go disabled: buy-in returned");
+        refunded++;
+      }
     }
-    return this.getUser(odejs);
+    return refunded;
   }
 
-  async getUserBalance(odejs: string, currency: "usd" | "stars"): Promise<number> {
-    const user = await this.getUser(odejs);
-    if (!user) return 0;
-    return currency === "stars" ? (user.starsBalance || 0) : user.balance;
-  }
+  // ============ TOURNAMENTS ============
 
-  async setUserBalance(odejs: string, balance: number, currency: "usd" | "stars"): Promise<User | undefined> {
-    const user = await this.getUser(odejs);
-    if (!user) return undefined;
-    
-    if (currency === "stars") {
-      await db.update(users).set({ starsBalance: Math.max(0, balance) }).where(eq(users.id, odejs));
-    } else {
-      await this.updateUserBalance(odejs, Math.max(0, balance));
-    }
-    return this.getUser(odejs);
-  }
-
-  async processReferralCommission(userId: string, lostAmount: number): Promise<void> {
-    const user = await this.getUser(userId);
-    if (!user || !user.referredBy) return;
-    
-    const referrer = await this.getUserByReferralCode(user.referredBy);
-    if (!referrer) return;
-    
-    const commission = lostAmount * 0.15;
-    if (commission <= 0) return;
-    
-    // Add to referral balance (separate from main balance, requires $50 to withdraw)
-    const newReferralBalance = (referrer.referralBalance || 0) + commission;
-    await db.update(users).set({ referralBalance: newReferralBalance }).where(eq(users.id, referrer.id));
-    await this.addBalanceHistory(referrer.id, commission, referrer.balance, "referral_commission", `15% commission from referral loss (pending: $${newReferralBalance.toFixed(2)})`);
-  }
-
-  async withdrawReferralBalance(userId: string): Promise<{ success: boolean; error?: string; newBalance?: number; newReferralBalance?: number }> {
-    const MIN_REFERRAL_WITHDRAW = 50;
-    
-    const user = await this.getUser(userId);
-    if (!user) return { success: false, error: "User not found" };
-    
-    const referralBalance = user.referralBalance || 0;
-    if (referralBalance < MIN_REFERRAL_WITHDRAW) {
-      return { 
-        success: false, 
-        error: `Minimum $${MIN_REFERRAL_WITHDRAW} required. Current: $${referralBalance.toFixed(2)}`
-      };
-    }
-    
-    // Transfer referral balance to main balance
-    const newBalance = user.balance + referralBalance;
-    await db.update(users).set({ 
-      balance: newBalance, 
-      referralBalance: 0 
-    }).where(eq(users.id, userId));
-    
-    await this.addBalanceHistory(userId, referralBalance, newBalance, "referral_withdraw", `Transferred $${referralBalance.toFixed(2)} from referral earnings`);
-    
-    return { success: true, newBalance, newReferralBalance: 0 };
-  }
-
-  // Tournament methods
   async getTournaments(): Promise<Tournament[]> {
     return db.select().from(tournaments).orderBy(desc(tournaments.startAt));
   }
 
   async getActiveTournaments(): Promise<Tournament[]> {
-    const now = new Date();
     return db.select().from(tournaments).where(
-      or(
-        eq(tournaments.status, "upcoming"),
-        eq(tournaments.status, "active")
-      )
+      or(eq(tournaments.status, "upcoming"), eq(tournaments.status, "active"))
     ).orderBy(tournaments.startAt);
   }
 
@@ -629,14 +880,6 @@ export class DatabaseStorage implements IStorage {
     return updated;
   }
 
-  async updateTournamentPlayers(id: string, delta: number): Promise<Tournament | undefined> {
-    const [updated] = await db.update(tournaments)
-      .set({ currentPlayers: sql`COALESCE(current_players, 0) + ${delta}` })
-      .where(eq(tournaments.id, id))
-      .returning();
-    return updated;
-  }
-
   async getTournamentEntries(tournamentId: string): Promise<TournamentEntry[]> {
     return db.select().from(tournamentEntries)
       .where(eq(tournamentEntries.tournamentId, tournamentId))
@@ -649,37 +892,39 @@ export class DatabaseStorage implements IStorage {
     return entry;
   }
 
-  async joinTournament(tournamentId: string, userId: string): Promise<TournamentEntry> {
-    const [entry] = await db.insert(tournamentEntries)
-      .values({ tournamentId, odejs: userId })
-      .returning();
-    await this.updateTournamentPlayers(tournamentId, 1);
-    return entry;
+  /** Entry (unique), capacity check and entry fee in one transaction. */
+  async joinTournament(tournament: Tournament, userId: string): Promise<TournamentEntry> {
+    return db.transaction(async (tx) => {
+      const [counted] = await tx.update(tournaments)
+        .set({ currentPlayers: sql`coalesce(${tournaments.currentPlayers}, 0) + 1` })
+        .where(and(
+          eq(tournaments.id, tournament.id),
+          sql`(${tournaments.maxPlayers} IS NULL OR coalesce(${tournaments.currentPlayers}, 0) < ${tournaments.maxPlayers})`,
+        ))
+        .returning();
+      if (!counted) throw new ConflictError("Tournament is full");
+      let entry: TournamentEntry;
+      try {
+        [entry] = await tx.insert(tournamentEntries).values({ tournamentId: tournament.id, odejs: userId }).returning();
+      } catch (error) {
+        if (isUniqueViolation(error)) throw new ConflictError("Already joined this tournament");
+        throw error;
+      }
+      if (tournament.entryFee > 0) {
+        await this.adjustBalance(userId, -tournament.entryFee, "usd", "tournament_entry", `Entry fee for ${tournament.name}`, tx);
+      }
+      return entry;
+    });
   }
 
-  async updateTournamentScore(tournamentId: string, userId: string, wagered: number, isWin: boolean): Promise<TournamentEntry | undefined> {
-    const [updated] = await db.update(tournamentEntries)
-      .set({ 
-        wagered: sql`COALESCE(wagered, 0) + ${wagered}`,
-        wins: isWin ? sql`COALESCE(wins, 0) + 1` : sql`COALESCE(wins, 0)`,
-        score: sql`COALESCE(score, 0) + ${wagered}`
-      })
-      .where(and(eq(tournamentEntries.tournamentId, tournamentId), eq(tournamentEntries.odejs, userId)))
-      .returning();
-    return updated;
-  }
+  // ============ VIP CHAT ============
 
-  // VIP Chat methods
   async getChatMessages(limit: number = 50): Promise<ChatMessage[]> {
-    return db.select().from(chatMessages)
-      .orderBy(desc(chatMessages.createdAt))
-      .limit(limit);
+    return db.select().from(chatMessages).orderBy(desc(chatMessages.createdAt)).limit(clampLimit(limit, 50));
   }
 
   async createChatMessage(message: InsertChatMessage): Promise<ChatMessage> {
-    const [newMessage] = await db.insert(chatMessages)
-      .values(message)
-      .returning();
+    const [newMessage] = await db.insert(chatMessages).values(message).returning();
     return newMessage;
   }
 
@@ -692,144 +937,11 @@ export class DatabaseStorage implements IStorage {
   }
 
   async deleteChatMessage(id: string): Promise<boolean> {
-    const result = await db.delete(chatMessages)
-      .where(eq(chatMessages.id, id))
-      .returning();
+    const result = await db.delete(chatMessages).where(eq(chatMessages.id, id)).returning();
     return result.length > 0;
   }
 
-  async updateGamesDisabled(disabled: boolean, message: string | null, updatedBy: string): Promise<Settings> {
-    const [updated] = await db.update(settings)
-      .set({ 
-        gamesDisabled: disabled, 
-        gamesDisabledMessage: message,
-        updatedAt: new Date(), 
-        updatedBy 
-      })
-      .where(eq(settings.id, "global"))
-      .returning();
-    return updated;
-  }
-
-  async updateUserVipStatus(id: string, isVip: boolean): Promise<User | undefined> {
-    const [updated] = await db.update(users)
-      .set({ isVip })
-      .where(eq(users.id, id))
-      .returning();
-    return updated;
-  }
-
-  async updateUserVipTier(id: string, vipTier: string): Promise<User | undefined> {
-    const [updated] = await db.update(users)
-      .set({ vipTier })
-      .where(eq(users.id, id))
-      .returning();
-    return updated;
-  }
-
-  async spinWheel(id: string, prize: number): Promise<{ success: boolean; user?: User; error?: string; nextSpinAt?: Date }> {
-    const user = await this.getUser(id);
-    if (!user) return { success: false, error: "User not found" };
-
-    const now = new Date();
-    const lastSpin = user.lastWheelSpin;
-    
-    if (lastSpin) {
-      const timeSinceLastSpin = now.getTime() - new Date(lastSpin).getTime();
-      const twentyFourHours = 24 * 60 * 60 * 1000;
-      
-      if (timeSinceLastSpin < twentyFourHours) {
-        const nextSpinAt = new Date(new Date(lastSpin).getTime() + twentyFourHours);
-        return { success: false, error: "Already spun today", nextSpinAt };
-      }
-    }
-
-    const newBalance = user.balance + prize;
-    const [updated] = await db.update(users)
-      .set({ 
-        balance: newBalance,
-        lastWheelSpin: now
-      })
-      .where(eq(users.id, id))
-      .returning();
-
-    if (prize > 0) {
-      await this.addBalanceHistory(id, prize, newBalance, "wheel", `Daily wheel prize: $${prize}`);
-    }
-
-    return { success: true, user: updated };
-  }
-
-  async processDeposit(id: string, amount: number): Promise<User | undefined> {
-    const user = await this.getUser(id);
-    if (!user) return undefined;
-    
-    const newTotalDeposited = (user.totalDeposited || 0) + amount;
-    const newVipTier = calculateVipTier(newTotalDeposited);
-    const newIsVip = hasVipChatAccess(newVipTier);
-    
-    const [updated] = await db.update(users)
-      .set({ 
-        totalDeposited: newTotalDeposited,
-        vipTier: newVipTier,
-        isVip: newIsVip
-      })
-      .where(eq(users.id, id))
-      .returning();
-    return updated;
-  }
-
-  // Settings - update deposit link
-  async updateDepositLink(depositLink: string, updatedBy: string): Promise<Settings> {
-    const [updated] = await db.update(settings)
-      .set({ depositLink, updatedAt: new Date(), updatedBy })
-      .where(eq(settings.id, "global"))
-      .returning();
-    return updated;
-  }
-
-  async updateDepositAddresses(ton: string | null, trc20: string | null, updatedBy: string): Promise<Settings> {
-    const [updated] = await db.update(settings)
-      .set({ depositAddressTon: ton, depositAddressTrc20: trc20, updatedAt: new Date(), updatedBy })
-      .where(eq(settings.id, "global"))
-      .returning();
-    return updated;
-  }
-
-  async updateTelegramChannelLink(link: string | null, updatedBy: string): Promise<Settings> {
-    const [updated] = await db.update(settings)
-      .set({ telegramChannelLink: link, updatedAt: new Date(), updatedBy })
-      .where(eq(settings.id, "global"))
-      .returning();
-    return updated;
-  }
-
-  async updatePokerBotSettings(botSettings: {
-    pokerBotsEnabled?: boolean;
-    pokerBotJoinMode?: string;
-    pokerBot1Name?: string;
-    pokerBot2Name?: string;
-    pokerBot3Name?: string;
-    pokerBot1Style?: string;
-    pokerBot2Style?: string;
-    pokerBot3Style?: string;
-    pokerBot1Enabled?: boolean;
-    pokerBot2Enabled?: boolean;
-    pokerBot3Enabled?: boolean;
-    pokerBotWinRate?: number;
-    pokerBot1BudgetUsed?: number;
-    pokerBot2BudgetUsed?: number;
-    pokerBot3BudgetUsed?: number;
-    pokerBotBudgetResetDate?: string;
-  }, updatedBy: string): Promise<Settings> {
-    const [updated] = await db.update(settings)
-      .set({ ...botSettings, updatedAt: new Date(), updatedBy })
-      .where(eq(settings.id, "global"))
-      .returning();
-    return updated;
-  }
-
-  // ============ RAFFLE METHODS ============
+  // ============ RAFFLES ============
 
   async getRaffles(): Promise<Raffle[]> {
     return db.select().from(raffles).orderBy(desc(raffles.createdAt));
@@ -851,31 +963,22 @@ export class DatabaseStorage implements IStorage {
   }
 
   async updateRaffleStatus(id: string, status: string): Promise<Raffle | undefined> {
-    const [updated] = await db.update(raffles)
-      .set({ status })
-      .where(eq(raffles.id, id))
-      .returning();
+    const [updated] = await db.update(raffles).set({ status }).where(eq(raffles.id, id)).returning();
     return updated;
   }
 
   async activateRaffle(id: string): Promise<Raffle | undefined> {
-    // First, cancel any other active raffles
-    await db.update(raffles)
-      .set({ status: "cancelled" })
-      .where(eq(raffles.status, "active"));
-    
-    // Then activate the new one
-    const [updated] = await db.update(raffles)
-      .set({ status: "active" })
-      .where(eq(raffles.id, id))
-      .returning();
-    return updated;
+    return db.transaction(async (tx) => {
+      await tx.update(raffles).set({ status: "cancelled" }).where(eq(raffles.status, "active"));
+      const [updated] = await tx.update(raffles).set({ status: "active" }).where(eq(raffles.id, id)).returning();
+      return updated;
+    });
   }
 
   async endRaffle(id: string, endedBy: string): Promise<Raffle | undefined> {
     const [updated] = await db.update(raffles)
       .set({ status: "spinning", endedAt: new Date(), endedBy })
-      .where(eq(raffles.id, id))
+      .where(and(eq(raffles.id, id), eq(raffles.status, "active")))
       .returning();
     return updated;
   }
@@ -891,40 +994,23 @@ export class DatabaseStorage implements IStorage {
   }
 
   async joinRaffle(entry: InsertRaffleEntry): Promise<RaffleEntry> {
-    const [created] = await db.insert(raffleEntries).values(entry).returning();
-    // Update participant count
-    await this.updateRaffleParticipants(entry.raffleId, 1);
-    return created;
-  }
-
-  async updateRaffleParticipants(id: string, delta: number): Promise<Raffle | undefined> {
-    const raffle = await this.getRaffle(id);
-    if (!raffle) return undefined;
-    
-    const newCount = Math.max(0, (raffle.currentParticipants || 0) + delta);
-    const [updated] = await db.update(raffles)
-      .set({ currentParticipants: newCount })
-      .where(eq(raffles.id, id))
-      .returning();
-    return updated;
+    return db.transaction(async (tx) => {
+      let created: RaffleEntry;
+      try {
+        [created] = await tx.insert(raffleEntries).values(entry).returning();
+      } catch (error) {
+        if (isUniqueViolation(error)) throw new ConflictError("Already joined this raffle");
+        throw error;
+      }
+      await tx.update(raffles)
+        .set({ currentParticipants: sql`coalesce(${raffles.currentParticipants}, 0) + 1` })
+        .where(eq(raffles.id, entry.raffleId));
+      return created;
+    });
   }
 
   async getRaffleWinners(raffleId: string): Promise<RaffleWinner[]> {
-    return db.select().from(raffleWinners)
-      .where(eq(raffleWinners.raffleId, raffleId))
-      .orderBy(raffleWinners.rank);
-  }
-
-  async addRaffleWinner(raffleId: string, odejs: string, username: string | null, firstName: string | null, rank: number, prizeNote?: string): Promise<RaffleWinner> {
-    const [winner] = await db.insert(raffleWinners).values({
-      raffleId,
-      odejs,
-      username,
-      firstName,
-      rank,
-      prizeNote
-    }).returning();
-    return winner;
+    return db.select().from(raffleWinners).where(eq(raffleWinners.raffleId, raffleId)).orderBy(raffleWinners.rank);
   }
 
   async drawRaffleWinners(raffleId: string, endedBy: string): Promise<RaffleWinner[]> {
@@ -932,638 +1018,54 @@ export class DatabaseStorage implements IStorage {
     if (!raffle) return [];
 
     const entries = await this.getRaffleEntries(raffleId);
-    if (entries.length === 0) return [];
-
-    // Shuffle entries using Fisher-Yates
-    const shuffled = [...entries];
-    for (let i = shuffled.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
-    }
-
-    // Pick winners
+    const shuffled = secureShuffle(entries);
     const winnerCount = Math.min(raffle.maxWinners || 1, shuffled.length);
-    const winners: RaffleWinner[] = [];
 
-    for (let rank = 1; rank <= winnerCount; rank++) {
-      const entry = shuffled[rank - 1];
-      const winner = await this.addRaffleWinner(
-        raffleId,
-        entry.odejs,
-        entry.username,
-        entry.firstName,
-        rank
-      );
-      winners.push(winner);
-    }
-
-    // Mark raffle as completed
-    await db.update(raffles)
-      .set({ status: "completed", endedAt: new Date(), endedBy })
-      .where(eq(raffles.id, raffleId));
-
-    return winners;
+    return db.transaction(async (tx) => {
+      const winners: RaffleWinner[] = [];
+      for (let rank = 1; rank <= winnerCount; rank++) {
+        const entry = shuffled[rank - 1];
+        const [winner] = await tx.insert(raffleWinners).values({
+          raffleId,
+          odejs: entry.odejs,
+          username: entry.username,
+          firstName: entry.firstName,
+          rank,
+        }).returning();
+        winners.push(winner);
+      }
+      await tx.update(raffles)
+        .set({ status: "completed", endedAt: new Date(), endedBy })
+        .where(eq(raffles.id, raffleId));
+      return winners;
+    });
   }
 
-  // Slot session profit tracking
+  // ============ SLOT / GAME SESSIONS (win limiter, S-10) ============
+
   async getUserSlotSession(odejs: string, gameType: string): Promise<UserSlotSession | undefined> {
     const [session] = await db.select().from(userSlotSessions)
       .where(and(eq(userSlotSessions.odejs, odejs), eq(userSlotSessions.gameType, gameType)));
     return session;
   }
 
-  async createUserSlotSession(odejs: string, gameType: string): Promise<UserSlotSession> {
-    const [session] = await db.insert(userSlotSessions)
-      .values({ odejs, gameType, sessionProfit: 0, totalWagered: 0, totalWon: 0 })
-      .returning();
-    return session;
-  }
-
-  async updateUserSlotSession(odejs: string, gameType: string, wagered: number, won: number, profit: number): Promise<void> {
-    await db.update(userSlotSessions)
-      .set({
-        sessionProfit: sql`${userSlotSessions.sessionProfit} + ${profit}`,
-        totalWagered: sql`${userSlotSessions.totalWagered} + ${wagered}`,
-        totalWon: sql`${userSlotSessions.totalWon} + ${won}`,
-        lastSpinAt: new Date(),
-      })
-      .where(and(eq(userSlotSessions.odejs, odejs), eq(userSlotSessions.gameType, gameType)));
+  /** Accumulates per-game results for every game (not only Egypt/Minedrop). */
+  async recordGameSession(odejs: string, gameType: string, wagered: number, won: number): Promise<void> {
+    const profit = roundMoney(won - wagered);
+    await db.insert(userSlotSessions)
+      .values({ odejs, gameType, sessionProfit: profit, totalWagered: roundMoney(wagered), totalWon: roundMoney(won) })
+      .onConflictDoUpdate({
+        target: [userSlotSessions.odejs, userSlotSessions.gameType],
+        set: {
+          sessionProfit: sql`coalesce(${userSlotSessions.sessionProfit}, 0) + ${profit}`,
+          totalWagered: sql`coalesce(${userSlotSessions.totalWagered}, 0) + ${roundMoney(wagered)}`,
+          totalWon: sql`coalesce(${userSlotSessions.totalWon}, 0) + ${roundMoney(won)}`,
+          lastSpinAt: new Date(),
+        },
+      });
   }
 }
 
-export class MemStorage implements IStorage {
-  private users: Map<string, User>;
-  private bets: Map<string, Bet>;
-  private withdrawalsMap: Map<string, Withdrawal>;
-  private settingsData: Settings;
-  private promoCodesMap: Map<string, PromoCode>;
-  private promoCodeUsageMap: Map<string, PromoCodeUsage>;
-
-  constructor() {
-    this.users = new Map();
-    this.bets = new Map();
-    this.withdrawalsMap = new Map();
-    this.settingsData = { 
-      id: "global", 
-      winRatePercent: 50, 
-      depositLink: null, 
-      depositAddressTon: null,
-      depositAddressTrc20: null,
-      gamesDisabled: false, 
-      gamesDisabledMessage: null, 
-      pokerBotsEnabled: false,
-      pokerBotJoinMode: "random",
-      pokerBot1Name: "Bot1",
-      pokerBot2Name: "Bot2", 
-      pokerBot3Name: "Bot3",
-      pokerBot1Style: "normal",
-      pokerBot2Style: "normal",
-      pokerBot3Style: "normal",
-      pokerBot1Enabled: true,
-      pokerBot2Enabled: true,
-      pokerBot3Enabled: true,
-      pokerBotWinRate: 50,
-      pokerBot1BudgetUsed: 0,
-      pokerBot2BudgetUsed: 0,
-      pokerBot3BudgetUsed: 0,
-      pokerBotBudgetResetDate: null,
-      telegramChannelLink: null,
-      luxeRtpPercent: 45,
-      egyptRtpPercent: 45,
-      egyptMaxProfit: 0,
-      minedropRtpPercent: 45,
-      minedropMaxProfit: 0,
-      winLimitEnabled: true,
-      maxWinMultiplier: 20,
-      maxAbsoluteWin: 25,
-      lossRecoveryPercent: 30,
-      updatedAt: new Date(), 
-      updatedBy: null 
-    };
-    this.promoCodesMap = new Map();
-    this.promoCodeUsageMap = new Map();
-  }
-
-  async getUser(id: string): Promise<User | undefined> {
-    return this.users.get(id);
-  }
-
-  async getUserByTelegramId(telegramId: string): Promise<User | undefined> {
-    return Array.from(this.users.values()).find(
-      (user) => user.telegramId === telegramId,
-    );
-  }
-
-  async getUserByReferralCode(referralCode: string): Promise<User | undefined> {
-    return Array.from(this.users.values()).find(
-      (user) => user.referralCode === referralCode,
-    );
-  }
-
-  async getUserByUsername(username: string): Promise<User | undefined> {
-    return Array.from(this.users.values()).find(
-      (user) => user.username === username,
-    );
-  }
-
-  async createUser(insertUser: InsertUser): Promise<User> {
-    const id = randomUUID();
-    const user: User = { 
-      id,
-      telegramId: insertUser.telegramId,
-      username: insertUser.username || null,
-      firstName: insertUser.firstName || null,
-      lastName: insertUser.lastName || null,
-      photoUrl: insertUser.photoUrl || null,
-      balance: insertUser.balance ?? 1,
-      starsBalance: 0,
-      preferredCurrency: "usd",
-      walletAddress: null,
-      isAdmin: insertUser.isAdmin ?? false,
-      isVip: insertUser.isVip ?? false,
-      vipTier: "none",
-      totalDeposited: 0,
-      referralCode: null,
-      referredBy: null,
-      referralCount: 0,
-      referralBalance: 0,
-      lastSeenAt: new Date(),
-      lastWheelSpin: null,
-    };
-    this.users.set(id, user);
-    return user;
-  }
-
-  async deleteUser(id: string): Promise<boolean> {
-    return this.users.delete(id);
-  }
-
-  async updateUserBalance(id: string, balance: number): Promise<User | undefined> {
-    const user = this.users.get(id);
-    if (!user) return undefined;
-    
-    const updatedUser = { ...user, balance };
-    this.users.set(id, updatedUser);
-    return updatedUser;
-  }
-
-  async updateUserStarsBalance(id: string, starsBalance: number): Promise<User | undefined> {
-    const user = this.users.get(id);
-    if (!user) return undefined;
-    
-    const updatedUser = { ...user, starsBalance };
-    this.users.set(id, updatedUser);
-    return updatedUser;
-  }
-
-  async updateUserPreferredCurrency(id: string, currency: string): Promise<User | undefined> {
-    const user = this.users.get(id);
-    if (!user) return undefined;
-    
-    const updatedUser = { ...user, preferredCurrency: currency };
-    this.users.set(id, updatedUser);
-    return updatedUser;
-  }
-
-  async updateUserWallet(id: string, walletAddress: string): Promise<User | undefined> {
-    const user = this.users.get(id);
-    if (!user) return undefined;
-    
-    const updatedUser = { ...user, walletAddress };
-    this.users.set(id, updatedUser);
-    return updatedUser;
-  }
-
-  async updateUserReferralCode(id: string, referralCode: string): Promise<User | undefined> {
-    const user = this.users.get(id);
-    if (!user) return undefined;
-    
-    const updatedUser = { ...user, referralCode };
-    this.users.set(id, updatedUser);
-    return updatedUser;
-  }
-
-  async incrementReferralCount(id: string): Promise<User | undefined> {
-    const user = this.users.get(id);
-    if (!user) return undefined;
-    
-    const updatedUser = { ...user, referralCount: (user.referralCount || 0) + 1 };
-    this.users.set(id, updatedUser);
-    return updatedUser;
-  }
-
-  async updateUserAdmin(id: string, isAdmin: boolean): Promise<User | undefined> {
-    const user = this.users.get(id);
-    if (!user) return undefined;
-    
-    const updatedUser = { ...user, isAdmin };
-    this.users.set(id, updatedUser);
-    return updatedUser;
-  }
-
-  async createBet(insertBet: InsertBet): Promise<Bet> {
-    const id = randomUUID();
-    const bet: Bet = {
-      id,
-      odejs: insertBet.odejs,
-      gameType: insertBet.gameType,
-      amount: insertBet.amount,
-      multiplier: insertBet.multiplier ?? null,
-      payout: insertBet.payout ?? null,
-      isWin: insertBet.isWin,
-      gameData: insertBet.gameData ?? null,
-      createdAt: new Date(),
-    };
-    this.bets.set(id, bet);
-    return bet;
-  }
-
-  async getUserBets(odejs: string, limit: number = 10): Promise<Bet[]> {
-    return Array.from(this.bets.values())
-      .filter((bet) => bet.odejs === odejs)
-      .sort((a, b) => (b.createdAt?.getTime() || 0) - (a.createdAt?.getTime() || 0))
-      .slice(0, limit);
-  }
-
-  async getRecentBets(limit: number = 20): Promise<Bet[]> {
-    return Array.from(this.bets.values())
-      .sort((a, b) => (b.createdAt?.getTime() || 0) - (a.createdAt?.getTime() || 0))
-      .slice(0, limit);
-  }
-
-  async createWithdrawal(insertWithdrawal: InsertWithdrawal): Promise<Withdrawal> {
-    const id = randomUUID();
-    const withdrawal: Withdrawal = {
-      ...insertWithdrawal,
-      id,
-      status: "pending",
-      createdAt: new Date(),
-      processedAt: null,
-      processedBy: null,
-    };
-    this.withdrawalsMap.set(id, withdrawal);
-    return withdrawal;
-  }
-
-  async getPendingWithdrawals(): Promise<Withdrawal[]> {
-    return Array.from(this.withdrawalsMap.values())
-      .filter((w) => w.status === "pending")
-      .sort((a, b) => (b.createdAt?.getTime() || 0) - (a.createdAt?.getTime() || 0));
-  }
-
-  async getAllWithdrawals(): Promise<Withdrawal[]> {
-    return Array.from(this.withdrawalsMap.values())
-      .sort((a, b) => (b.createdAt?.getTime() || 0) - (a.createdAt?.getTime() || 0));
-  }
-
-  async processWithdrawal(id: string, status: string, processedBy: string): Promise<Withdrawal | undefined> {
-    const withdrawal = this.withdrawalsMap.get(id);
-    if (!withdrawal) return undefined;
-    
-    const updated = { ...withdrawal, status, processedBy, processedAt: new Date() };
-    this.withdrawalsMap.set(id, updated);
-    return updated;
-  }
-
-  async getSettings(): Promise<Settings> {
-    return this.settingsData;
-  }
-
-  async updateWinRate(winRatePercent: number, updatedBy: string): Promise<Settings> {
-    this.settingsData = { ...this.settingsData, winRatePercent, updatedBy, updatedAt: new Date() };
-    return this.settingsData;
-  }
-
-  async updateLuxeRtp(luxeRtpPercent: number, updatedBy: string): Promise<Settings> {
-    this.settingsData = { ...this.settingsData, luxeRtpPercent, updatedBy, updatedAt: new Date() };
-    return this.settingsData;
-  }
-
-  async updateMinedropRtp(minedropRtpPercent: number, updatedBy: string): Promise<Settings> {
-    this.settingsData = { ...this.settingsData, minedropRtpPercent, updatedBy, updatedAt: new Date() };
-    return this.settingsData;
-  }
-
-  async updateWinLimitSettings(limitSettings: {
-    winLimitEnabled?: boolean;
-    maxWinMultiplier?: number;
-    maxAbsoluteWin?: number;
-    lossRecoveryPercent?: number;
-  }, updatedBy: string): Promise<Settings> {
-    this.settingsData = { 
-      ...this.settingsData, 
-      ...limitSettings,
-      updatedBy, 
-      updatedAt: new Date() 
-    };
-    return this.settingsData;
-  }
-
-  async getAllUsers(): Promise<User[]> {
-    return Array.from(this.users.values()).sort((a, b) => b.balance - a.balance);
-  }
-
-  // Promo codes for MemStorage
-  async getPromoCode(code: string): Promise<PromoCode | undefined> {
-    return Array.from(this.promoCodesMap.values()).find(p => p.code === code);
-  }
-
-  async getPromoCodeById(id: string): Promise<PromoCode | undefined> {
-    return this.promoCodesMap.get(id);
-  }
-
-  async createPromoCode(insertPromoCode: InsertPromoCode): Promise<PromoCode> {
-    const id = randomUUID();
-    const promo: PromoCode = {
-      id,
-      code: insertPromoCode.code,
-      bonusAmount: insertPromoCode.bonusAmount,
-      rewardType: insertPromoCode.rewardType ?? "usd",
-      maxUses: insertPromoCode.maxUses ?? null,
-      currentUses: 0,
-      isActive: insertPromoCode.isActive ?? true,
-      createdAt: new Date(),
-      createdBy: insertPromoCode.createdBy ?? null,
-    };
-    this.promoCodesMap.set(id, promo);
-    return promo;
-  }
-
-  async getAllPromoCodes(): Promise<PromoCode[]> {
-    return Array.from(this.promoCodesMap.values()).sort((a, b) => 
-      (b.createdAt?.getTime() || 0) - (a.createdAt?.getTime() || 0)
-    );
-  }
-
-  async incrementPromoCodeUsage(id: string): Promise<PromoCode | undefined> {
-    const promo = this.promoCodesMap.get(id);
-    if (!promo) return undefined;
-    const updated = { ...promo, currentUses: (promo.currentUses || 0) + 1 };
-    this.promoCodesMap.set(id, updated);
-    return updated;
-  }
-
-  async checkPromoCodeUsage(odejs: string, promoCodeId: string): Promise<boolean> {
-    const key = `${odejs}-${promoCodeId}`;
-    return this.promoCodeUsageMap.has(key);
-  }
-
-  async recordPromoCodeUsage(odejs: string, promoCodeId: string): Promise<PromoCodeUsage> {
-    const id = randomUUID();
-    const usage: PromoCodeUsage = { id, odejs, promoCodeId, usedAt: new Date() };
-    const key = `${odejs}-${promoCodeId}`;
-    this.promoCodeUsageMap.set(key, usage);
-    return usage;
-  }
-
-  async updateLastSeen(id: string): Promise<User | undefined> {
-    const user = this.users.get(id);
-    if (!user) return undefined;
-    const updated = { ...user, lastSeenAt: new Date() };
-    this.users.set(id, updated);
-    return updated;
-  }
-
-  async getRecentlyActiveUsers(): Promise<User[]> {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    return Array.from(this.users.values())
-      .filter(u => u.lastSeenAt && u.lastSeenAt >= today)
-      .sort((a, b) => (b.lastSeenAt?.getTime() || 0) - (a.lastSeenAt?.getTime() || 0));
-  }
-
-  async addBalanceHistory(odejs: string, amount: number, balanceAfter: number, type: string, description?: string): Promise<BalanceHistory> {
-    const id = randomUUID();
-    const history: BalanceHistory = { id, odejs, amount, balanceAfter, type, description: description || null, createdAt: new Date() };
-    return history;
-  }
-
-  async getBalanceHistory(odejs: string, limit: number = 50): Promise<BalanceHistory[]> {
-    return [];
-  }
-
-  async getAllBalanceHistory(limit: number = 100): Promise<BalanceHistory[]> {
-    return [];
-  }
-
-  async getUserWithdrawals(odejs: string): Promise<Withdrawal[]> {
-    return Array.from(this.withdrawalsMap.values())
-      .filter(w => w.odejs === odejs)
-      .sort((a, b) => (b.createdAt?.getTime() || 0) - (a.createdAt?.getTime() || 0));
-  }
-
-  // Poker stub methods for MemStorage (in-memory implementation not used for poker)
-  async getPokerTables(): Promise<PokerTable[]> {
-    return [];
-  }
-
-  async getPokerTable(id: string): Promise<PokerTable | undefined> {
-    return undefined;
-  }
-
-  async getTableSeats(tableId: string): Promise<PokerSeat[]> {
-    return [];
-  }
-
-  async getPlayerSeat(tableId: string, odejs: string): Promise<PokerSeat | undefined> {
-    return undefined;
-  }
-
-  async getPlayerSeats(odejs: string): Promise<PokerSeat[]> {
-    return [];
-  }
-
-  async addPlayerToTable(tableId: string, odejs: string, seatNumber: number, chipStack: number): Promise<PokerSeat> {
-    throw new Error("Poker not supported in MemStorage");
-  }
-
-  async acquireSeat(tableId: string, odejs: string, seatNumber: number, chipStack: number): Promise<{ success: boolean; seat?: PokerSeat; error?: string; existingSeat?: PokerSeat }> {
-    throw new Error("Poker not supported in MemStorage");
-  }
-
-  async removePlayerFromTable(tableId: string, odejs: string): Promise<void> {
-    // Not supported
-  }
-
-  async updateTablePlayerCount(tableId: string, count: number): Promise<void> {
-    // Not supported
-  }
-
-  async updatePlayerChipStack(tableId: string, odejs: string, chipStack: number): Promise<void> {
-    // Not supported
-  }
-
-  async updateSeatChipStack(tableId: string, seatNumber: number, chipStack: number): Promise<void> {
-    // Not supported
-  }
-
-  async updateBalance(odejs: string, amount: number, type: string, description?: string): Promise<User | undefined> {
-    const user = this.users.get(odejs);
-    if (!user) return undefined;
-    const newBalance = Math.max(0, user.balance + amount);
-    const updated = { ...user, balance: newBalance };
-    this.users.set(odejs, updated);
-    return updated;
-  }
-
-  async updateBalanceWithCurrency(odejs: string, amount: number, currency: "usd" | "stars", type: string, description?: string): Promise<User | undefined> {
-    const user = this.users.get(odejs);
-    if (!user) return undefined;
-    
-    if (currency === "stars") {
-      const newBalance = Math.max(0, (user.starsBalance || 0) + amount);
-      const updated = { ...user, starsBalance: newBalance };
-      this.users.set(odejs, updated);
-      return updated;
-    } else {
-      const newBalance = Math.max(0, user.balance + amount);
-      const updated = { ...user, balance: newBalance };
-      this.users.set(odejs, updated);
-      return updated;
-    }
-  }
-
-  async getUserBalance(odejs: string, currency: "usd" | "stars"): Promise<number> {
-    const user = this.users.get(odejs);
-    if (!user) return 0;
-    return currency === "stars" ? (user.starsBalance || 0) : user.balance;
-  }
-
-  async setUserBalance(odejs: string, balance: number, currency: "usd" | "stars"): Promise<User | undefined> {
-    const user = this.users.get(odejs);
-    if (!user) return undefined;
-    
-    if (currency === "stars") {
-      const updated = { ...user, starsBalance: Math.max(0, balance) };
-      this.users.set(odejs, updated);
-      return updated;
-    } else {
-      const updated = { ...user, balance: Math.max(0, balance) };
-      this.users.set(odejs, updated);
-      return updated;
-    }
-  }
-
-  async processReferralCommission(userId: string, lostAmount: number): Promise<void> {
-    const user = this.users.get(userId);
-    if (!user || !user.referredBy) return;
-    
-    const referrer = await this.getUserByReferralCode(user.referredBy);
-    if (!referrer) return;
-    
-    const commission = lostAmount * 0.15;
-    if (commission <= 0) return;
-    
-    const newReferralBalance = (referrer.referralBalance || 0) + commission;
-    const updated = { ...referrer, referralBalance: newReferralBalance };
-    this.users.set(referrer.id, updated);
-  }
-
-  async withdrawReferralBalance(userId: string): Promise<{ success: boolean; error?: string; newBalance?: number; newReferralBalance?: number }> {
-    const MIN_REFERRAL_WITHDRAW = 50;
-    const user = this.users.get(userId);
-    if (!user) return { success: false, error: "User not found" };
-    
-    const referralBalance = user.referralBalance || 0;
-    if (referralBalance < MIN_REFERRAL_WITHDRAW) {
-      return { success: false, error: `Minimum $${MIN_REFERRAL_WITHDRAW} required` };
-    }
-    
-    const newBalance = user.balance + referralBalance;
-    const updated = { ...user, balance: newBalance, referralBalance: 0 };
-    this.users.set(userId, updated);
-    
-    return { success: true, newBalance, newReferralBalance: 0 };
-  }
-
-  // Tournament stubs for MemStorage
-  async getTournaments(): Promise<Tournament[]> { return []; }
-  async getActiveTournaments(): Promise<Tournament[]> { return []; }
-  async getTournament(id: string): Promise<Tournament | undefined> { return undefined; }
-  async createTournament(tournament: InsertTournament): Promise<Tournament> { throw new Error("Not supported"); }
-  async updateTournamentStatus(id: string, status: string): Promise<Tournament | undefined> { return undefined; }
-  async updateTournamentPlayers(id: string, delta: number): Promise<Tournament | undefined> { return undefined; }
-  async getTournamentEntries(tournamentId: string): Promise<TournamentEntry[]> { return []; }
-  async getTournamentEntry(tournamentId: string, userId: string): Promise<TournamentEntry | undefined> { return undefined; }
-  async joinTournament(tournamentId: string, userId: string): Promise<TournamentEntry> { throw new Error("Not supported"); }
-  async updateTournamentScore(tournamentId: string, userId: string, wagered: number, isWin: boolean): Promise<TournamentEntry | undefined> { return undefined; }
-  
-  // VIP Chat stubs for MemStorage
-  async getChatMessages(limit?: number): Promise<ChatMessage[]> { return []; }
-  async createChatMessage(message: InsertChatMessage): Promise<ChatMessage> { throw new Error("Not supported"); }
-  async getLastUserMessage(odejs: string): Promise<ChatMessage | undefined> { return undefined; }
-  async deleteChatMessage(id: string): Promise<boolean> { return false; }
-  async updateGamesDisabled(disabled: boolean, message: string | null, updatedBy: string): Promise<Settings> {
-    this.settingsData.gamesDisabled = disabled;
-    this.settingsData.gamesDisabledMessage = message;
-    this.settingsData.updatedAt = new Date();
-    this.settingsData.updatedBy = updatedBy;
-    return this.settingsData;
-  }
-  async updateUserVipStatus(id: string, isVip: boolean): Promise<User | undefined> { return undefined; }
-  async updateUserVipTier(id: string, vipTier: string): Promise<User | undefined> { return undefined; }
-  async spinWheel(id: string, prize: number): Promise<{ success: boolean; user?: User; error?: string; nextSpinAt?: Date }> {
-    const user = this.users.get(id);
-    if (!user) return { success: false, error: "User not found" };
-    const now = new Date();
-    if (user.lastWheelSpin) {
-      const timeSince = now.getTime() - new Date(user.lastWheelSpin).getTime();
-      if (timeSince < 24 * 60 * 60 * 1000) {
-        return { success: false, error: "Already spun today", nextSpinAt: new Date(new Date(user.lastWheelSpin).getTime() + 24 * 60 * 60 * 1000) };
-      }
-    }
-    const updated = { ...user, balance: user.balance + prize, lastWheelSpin: now };
-    this.users.set(id, updated);
-    return { success: true, user: updated };
-  }
-  async processDeposit(id: string, amount: number): Promise<User | undefined> { return undefined; }
-  async updateDepositLink(depositLink: string, updatedBy: string): Promise<Settings> { return this.settingsData; }
-  async updateDepositAddresses(ton: string | null, trc20: string | null, updatedBy: string): Promise<Settings> { 
-    this.settingsData = { ...this.settingsData, depositAddressTon: ton, depositAddressTrc20: trc20 };
-    return this.settingsData; 
-  }
-  async updateTelegramChannelLink(link: string | null, updatedBy: string): Promise<Settings> {
-    this.settingsData = { ...this.settingsData, telegramChannelLink: link };
-    return this.settingsData;
-  }
-  async updatePokerBotSettings(botSettings: {
-    pokerBotsEnabled?: boolean;
-    pokerBotJoinMode?: string;
-    pokerBot1Name?: string;
-    pokerBot2Name?: string;
-    pokerBot3Name?: string;
-    pokerBot1Style?: string;
-    pokerBot2Style?: string;
-    pokerBot3Style?: string;
-    pokerBot1Enabled?: boolean;
-    pokerBot2Enabled?: boolean;
-    pokerBot3Enabled?: boolean;
-    pokerBotWinRate?: number;
-    pokerBot1BudgetUsed?: number;
-    pokerBot2BudgetUsed?: number;
-    pokerBot3BudgetUsed?: number;
-    pokerBotBudgetResetDate?: string;
-  }, updatedBy: string): Promise<Settings> {
-    this.settingsData = { ...this.settingsData, ...botSettings };
-    return this.settingsData;
-  }
-  async getRaffles(): Promise<Raffle[]> { return []; }
-  async getActiveRaffle(): Promise<Raffle | undefined> { return undefined; }
-  async getRaffle(id: string): Promise<Raffle | undefined> { return undefined; }
-  async createRaffle(raffle: InsertRaffle): Promise<Raffle> { throw new Error("Not supported"); }
-  async updateRaffleStatus(id: string, status: string): Promise<Raffle | undefined> { return undefined; }
-  async activateRaffle(id: string): Promise<Raffle | undefined> { return undefined; }
-  async endRaffle(id: string, endedBy: string): Promise<Raffle | undefined> { return undefined; }
-  async getRaffleEntries(raffleId: string): Promise<RaffleEntry[]> { return []; }
-  async getRaffleEntry(raffleId: string, odejs: string): Promise<RaffleEntry | undefined> { return undefined; }
-  async joinRaffle(entry: InsertRaffleEntry): Promise<RaffleEntry> { throw new Error("Not supported"); }
-  async updateRaffleParticipants(id: string, delta: number): Promise<Raffle | undefined> { return undefined; }
-  async getRaffleWinners(raffleId: string): Promise<RaffleWinner[]> { return []; }
-  async addRaffleWinner(raffleId: string, odejs: string, username: string | null, firstName: string | null, rank: number, prizeNote?: string): Promise<RaffleWinner> { throw new Error("Not supported"); }
-  async drawRaffleWinners(raffleId: string, endedBy: string): Promise<RaffleWinner[]> { return []; }
-  async getUserSlotSession(odejs: string, gameType: string): Promise<any | undefined> { return undefined; }
-  async createUserSlotSession(odejs: string, gameType: string): Promise<any> { return { odejs, gameType, sessionProfit: 0 }; }
-  async updateUserSlotSession(odejs: string, gameType: string, wagered: number, won: number, profit: number): Promise<void> {}
-}
+export type IStorage = DatabaseStorage;
 
 export const storage = new DatabaseStorage();

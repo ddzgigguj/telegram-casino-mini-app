@@ -1,3 +1,4 @@
+import { sendSocketAuth } from "@/lib/auth";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useTelegram } from "@/components/TelegramProvider";
 
@@ -42,15 +43,8 @@ export function useMultiplayer() {
       ws.onopen = () => {
         setState((prev) => ({ ...prev, isConnected: true }));
         
-        // Authenticate with user info
-        if (user && telegramUser) {
-          ws.send(JSON.stringify({
-            type: "auth",
-            odejs: user.id,
-            username: telegramUser.username || telegramUser.first_name || "Player",
-            photoUrl: telegramUser.photo_url || null,
-          }));
-        }
+        // Authenticate with the signed session token (A-05)
+        if (user) sendSocketAuth(ws);
       };
 
       ws.onmessage = (event) => {

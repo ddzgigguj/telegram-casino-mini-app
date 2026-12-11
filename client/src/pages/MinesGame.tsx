@@ -1,4 +1,5 @@
-import { useState, useCallback, useEffect } from "react";
+import { USER_QUERY_KEY } from "@/lib/auth";
+import { useState, useEffect } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { GameHeader } from "@/components/GameHeader";
 import { BettingPanel } from "@/components/BettingPanel";
@@ -35,9 +36,8 @@ export function MinesGame({ balance, onBalanceChange, onBack }: MinesGameProps) 
   const [isPlaying, setIsPlaying] = useState(false);
   const [betAmount, setBetAmount] = useState(0);
   const [cells, setCells] = useState<CellState[]>(Array(GRID_SIZE).fill("hidden"));
-  const [minePositions, setMinePositions] = useState<number[]>([]);
   const [revealedCount, setRevealedCount] = useState(0);
-  const [currentMultiplier, setCurrentMultiplier] = useState(0.60);
+  const [currentMultiplier, setCurrentMultiplier] = useState(1);
   const [isGameOver, setIsGameOver] = useState(false);
   const [isWin, setIsWin] = useState(false);
   const [gameId, setGameId] = useState("");
@@ -46,93 +46,93 @@ export function MinesGame({ balance, onBalanceChange, onBack }: MinesGameProps) 
     setCurrentGame("mines");
   }, [setCurrentGame]);
 
-  const calculateMultiplier = useCallback((revealed: number, mines: number) => {
-    // Base multiplier depends on mines count: each mine adds +0.12
-    // 1 mine = 0.12, 2 mines = 0.24, 3 mines = 0.36, etc.
-    const baseMultiplier = 0.12 * mines;
-    
-    if (revealed === 0) return baseMultiplier;
-    
-    // Progressive increase per revealed cell
-    // More mines = higher growth rate per reveal
-    const safeSpots = GRID_SIZE - mines;
-    const growthPerReveal = 0.12 + (mines * 0.05); // Growth rate increases with mines
-    
-    const multiplier = baseMultiplier + (revealed * growthPerReveal);
-    return Math.floor(multiplier * 100) / 100; // Round to 2 decimal places
+  const refreshUser = (newBalance?: number) => {
+    if (newBalance !== undefined) onBalanceChange(newBalance);
+    queryClient.invalidateQueries({ queryKey: USER_QUERY_KEY });
+  };
+
+  const showError = (error: any) => {
+    toast({
+      title: t("error"),
+      description: error?.message || `${t("failedToStart")}. ${t("tryAgain")}`,
+      variant: "destructive",
+    });
+  };
+
+  // Resume an unfinished game after a reload (the money is held by the server round)
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/games/mines/active")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled || !data) return;
+        const restored: CellState[] = Array(GRID_SIZE).fill("hidden");
+        (data.revealed as number[]).forEach((i) => { restored[i] = "gem"; });
+        setGameId(data.gameId);
+        setMinesCount(data.minesCount);
+        setBetAmount(data.betAmount);
+        setCells(restored);
+        setRevealedCount(data.revealed.length);
+        setCurrentMultiplier(data.multiplier);
+        setIsPlaying(true);
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
   }, []);
 
+  const showAllMines = (minePositions: number[] | undefined, hitIndex?: number) => {
+    setCells((prev) => {
+      const next = [...prev];
+      (minePositions || []).forEach((pos) => { if (next[pos] === "hidden") next[pos] = "mine"; });
+      if (hitIndex !== undefined) next[hitIndex] = "mine";
+      return next;
+    });
+  };
+
+  // G-02 / S-13: mine positions are generated and kept on the server
   const startMutation = useMutation({
     mutationFn: async (amount: number) => {
-      const response = await apiRequest("POST", "/api/games/mines/start", {
-        odejs: user?.id || "demo",
-        amount,
-        minesCount,
-        currency: "usd",
-      });
+      const response = await apiRequest("POST", "/api/games/mines/start", { amount, minesCount, currency: "usd" });
       return response.json();
     },
     onSuccess: (data, amount) => {
       setGameId(data.gameId);
-      setMinePositions(data.minePositions);
       setCells(Array(GRID_SIZE).fill("hidden"));
       setRevealedCount(0);
-      setCurrentMultiplier(0.12 * minesCount); // Base multiplier: 0.12 per mine
+      setCurrentMultiplier(data.multiplier ?? 1);
       setBetAmount(amount);
       setIsPlaying(true);
       setIsGameOver(false);
       setIsWin(false);
-      if (data.newBalance !== undefined) {
-        onBalanceChange(data.newBalance);
-      }
+      refreshUser(data.newBalance);
     },
-    onError: () => {
-      toast({
-        title: t("error"),
-        description: `${t("failedToStart")}. ${t("tryAgain")}`,
-        variant: "destructive",
-      });
-      queryClient.invalidateQueries({ queryKey: ["/api/users/telegram"] });
+    onError: (error) => {
+      showError(error);
+      queryClient.invalidateQueries({ queryKey: USER_QUERY_KEY });
     },
   });
 
   const cashoutMutation = useMutation({
     mutationFn: async () => {
-      const response = await apiRequest("POST", "/api/games/mines/cashout", {
-        odejs: user?.id || "demo",
-        betAmount,
-        multiplier: currentMultiplier,
-        revealedCount,
-        currency: "usd",
-      });
+      const response = await apiRequest("POST", "/api/games/mines/cashout", { gameId });
       return response.json();
     },
     onSuccess: (data) => {
-      if (data.newBalance !== undefined) {
-        onBalanceChange(data.newBalance);
-      }
-      queryClient.invalidateQueries({ queryKey: ["/api/users/telegram"] });
-    },
-    onError: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/users/telegram"] });
-    },
-  });
-
-  const lostMutation = useMutation({
-    mutationFn: async () => {
-      const response = await apiRequest("POST", "/api/games/mines/lost", {
-        odejs: user?.id || "demo",
-        betAmount,
-        revealedCount,
-        currency: "usd",
+      hapticFeedback("heavy");
+      showAllMines(data.minePositions);
+      setCurrentMultiplier(data.multiplier);
+      setIsGameOver(true);
+      setIsWin(true);
+      setIsPlaying(false);
+      refreshUser(data.newBalance);
+      toast({
+        title: t("cashed"),
+        description: `${formatCurrencyAmount(data.payout, "usd", true)} @ ${Number(data.multiplier).toFixed(2)}x`,
       });
-      return response.json();
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/users/telegram"] });
-    },
-    onError: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/users/telegram"] });
+    onError: (error) => {
+      showError(error);
+      queryClient.invalidateQueries({ queryKey: USER_QUERY_KEY });
     },
   });
 
@@ -143,98 +143,57 @@ export function MinesGame({ balance, onBalanceChange, onBack }: MinesGameProps) 
 
   const revealMutation = useMutation({
     mutationFn: async (cellIndex: number) => {
-      const response = await apiRequest("POST", "/api/games/mines/reveal", {
-        gameId,
-        cellIndex,
-        minePositions,
-        revealedCount,
-      });
+      const response = await apiRequest("POST", "/api/games/mines/reveal", { gameId, cellIndex });
       return response.json();
     },
     onSuccess: (data, cellIndex) => {
       if (data.isMine) {
         hapticFeedback("heavy");
-        const newCells = [...cells];
-        minePositions.forEach((pos) => {
-          newCells[pos] = "mine";
-        });
-        newCells[cellIndex] = "mine";
-        setCells(newCells);
+        showAllMines(data.minePositions, cellIndex);
         setIsGameOver(true);
         setIsWin(false);
         setIsPlaying(false);
-        // Record lost bet on backend
-        lostMutation.mutate();
-        queryClient.invalidateQueries({ queryKey: ["/api/users/telegram"] });
-      } else {
-        hapticFeedback("light");
-        const newCells = [...cells];
-        newCells[cellIndex] = "gem";
-        setCells(newCells);
-        
-        const newRevealed = revealedCount + 1;
-        setRevealedCount(newRevealed);
-        setCurrentMultiplier(data.multiplier);
-        
-        if (newRevealed === GRID_SIZE - minesCount) {
-          setIsGameOver(true);
-          setIsWin(true);
-          setIsPlaying(false);
-          hapticFeedback("heavy");
-          // Auto-cashout on full clear
-          cashoutMutation.mutate();
-          toast({
-            title: t("youWon"),
-            description: formatCurrencyAmount(betAmount * data.multiplier, "usd", true),
-          });
-        }
+        queryClient.invalidateQueries({ queryKey: USER_QUERY_KEY });
+        return;
+      }
+
+      hapticFeedback("light");
+      setCells((prev) => {
+        const next = [...prev];
+        next[cellIndex] = "gem";
+        return next;
+      });
+      setRevealedCount((n) => n + 1);
+      setCurrentMultiplier(data.multiplier);
+
+      if (data.gameOver) {
+        // Every safe cell revealed: the server already paid out
+        showAllMines(data.minePositions);
+        setIsGameOver(true);
+        setIsWin(true);
+        setIsPlaying(false);
+        hapticFeedback("heavy");
+        refreshUser(data.newBalance);
+        toast({ title: t("youWon"), description: formatCurrencyAmount(data.payout, "usd", true) });
       }
     },
-    onError: () => {
-      toast({
-        title: t("error"),
-        description: `${t("failedToStart")}. ${t("tryAgain")}`,
-        variant: "destructive",
-      });
-    },
+    onError: showError,
   });
 
   const revealCell = (index: number) => {
-    if (!isPlaying || cells[index] !== "hidden" || isGameOver || revealMutation.isPending) return;
+    if (!isPlaying || cells[index] !== "hidden" || isGameOver || revealMutation.isPending || cashoutMutation.isPending) return;
     revealMutation.mutate(index);
   };
 
   const cashOut = () => {
-    if (!isPlaying || revealedCount === 0) return;
-    
-    hapticFeedback("heavy");
-    
-    const newCells = [...cells];
-    minePositions.forEach((pos) => {
-      if (newCells[pos] === "hidden") {
-        newCells[pos] = "mine";
-      }
-    });
-    setCells(newCells);
-    
-    setIsGameOver(true);
-    setIsWin(true);
-    setIsPlaying(false);
-    
-    // Save cashout to backend
+    if (!isPlaying || revealedCount === 0 || cashoutMutation.isPending || revealMutation.isPending) return;
     cashoutMutation.mutate();
-    
-    toast({
-      title: t("cashed"),
-      description: `${formatCurrencyAmount(betAmount * currentMultiplier, "usd", true)} @ ${currentMultiplier.toFixed(2)}x`,
-    });
   };
 
   const resetGame = () => {
     setCells(Array(GRID_SIZE).fill("hidden"));
-    setMinePositions([]);
     setRevealedCount(0);
-    setCurrentMultiplier(0.12);
+    setCurrentMultiplier(1);
     setBetAmount(0);
     setIsPlaying(false);
     setIsGameOver(false);

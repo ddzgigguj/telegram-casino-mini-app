@@ -1,3 +1,4 @@
+import { USER_QUERY_KEY } from "@/lib/auth";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { GameHeader } from "@/components/GameHeader";
@@ -54,10 +55,8 @@ export function AviaMastersGame({ balance, onBalanceChange, onBack }: AviaMaster
   const [collectibles, setCollectibles] = useState<Collectible[]>([]);
   const [flightResult, setFlightResult] = useState<FlightResult | null>(null);
   const [particles, setParticles] = useState<{x: number, y: number, vx: number, vy: number, life: number, color: string}[]>([]);
-  const [history, setHistory] = useState<{mult: number; won: boolean}[]>([
-    {mult: 2.5, won: true}, {mult: 1.2, won: true}, {mult: 4.8, won: true}, 
-    {mult: 0, won: false}, {mult: 3.2, won: true}, {mult: 1.8, won: true}
-  ]);
+  // C-04: only this player's real results, no invented history
+  const [history, setHistory] = useState<{mult: number; won: boolean}[]>([]);
   
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const animationRef = useRef<number>();
@@ -74,7 +73,7 @@ export function AviaMastersGame({ balance, onBalanceChange, onBack }: AviaMaster
   const startMutation = useMutation({
     mutationFn: async (amount: number) => {
       const response = await apiRequest("POST", "/api/games/aviamasters/start", {
-        odejs: user?.id || "demo",
+        odejs: user?.id,
         amount,
       });
       return response.json();
@@ -113,14 +112,14 @@ export function AviaMastersGame({ balance, onBalanceChange, onBack }: AviaMaster
         variant: "destructive",
       });
       setGameStatus("waiting");
-      queryClient.invalidateQueries({ queryKey: ["/api/users/telegram"] });
+      queryClient.invalidateQueries({ queryKey: USER_QUERY_KEY });
     },
   });
 
   const endMutation = useMutation({
     mutationFn: async (gameId: string) => {
       const response = await apiRequest("POST", "/api/games/aviamasters/end", {
-        odejs: user?.id || "demo",
+        odejs: user?.id,
         gameId,
       });
       return response.json();
@@ -129,7 +128,7 @@ export function AviaMastersGame({ balance, onBalanceChange, onBack }: AviaMaster
       if (data.newBalance !== undefined) {
         onBalanceChange(data.newBalance);
       }
-      queryClient.invalidateQueries({ queryKey: ["/api/users/telegram"] });
+      queryClient.invalidateQueries({ queryKey: USER_QUERY_KEY });
     },
   });
 
@@ -519,7 +518,7 @@ export function AviaMastersGame({ balance, onBalanceChange, onBack }: AviaMaster
           const rect = canvas.getBoundingClientRect();
           const cx = c.x * rect.width;
           const cy = c.y * rect.height * 0.55 + rect.height * 0.1;
-          const newParticles = [];
+          const newParticles: {x: number, y: number, vx: number, vy: number, life: number, color: string}[] = [];
           for (let j = 0; j < 8; j++) {
             newParticles.push({
               x: cx,

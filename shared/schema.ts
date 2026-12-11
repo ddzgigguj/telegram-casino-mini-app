@@ -1,7 +1,25 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, real, timestamp, boolean, integer } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, real, timestamp, boolean, integer, doublePrecision, customType, index, uniqueIndex } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
+
+// Money is stored as NUMERIC(18,2) (exact decimal), never as float.
+// The driver returns NUMERIC as a string, so convert it back to number here.
+export const money = customType<{ data: number; driverData: string | number }>({
+  dataType() {
+    return "numeric(18, 2)";
+  },
+  fromDriver(value) {
+    return Number(value);
+  },
+  toDriver(value) {
+    return Math.round(Number(value) * 100) / 100;
+  },
+});
+
+export function roundMoney(value: number): number {
+  return Math.round((value + Number.EPSILON) * 100) / 100;
+}
 
 // VIP tier types - based on total deposits
 export const vipTiers = ["none", "gold", "diamond", "godOfWin"] as const;
@@ -35,18 +53,20 @@ export const users = pgTable("users", {
   firstName: text("first_name"),
   lastName: text("last_name"),
   photoUrl: text("photo_url"),
-  balance: real("balance").notNull().default(1),
-  starsBalance: real("stars_balance").notNull().default(0),
+  balance: money("balance").notNull().default(1),
+  starsBalance: money("stars_balance").notNull().default(0),
   preferredCurrency: text("preferred_currency").notNull().default("usd"),
   walletAddress: text("wallet_address"),
   isAdmin: boolean("is_admin").default(false),
   isVip: boolean("is_vip").default(false),
   vipTier: text("vip_tier").default("none"),
-  totalDeposited: real("total_deposited").default(0),
+  totalDeposited: money("total_deposited").default(0),
   referralCode: text("referral_code").unique(),
   referredBy: text("referred_by"),
-  referralCount: real("referral_count").default(0),
-  referralBalance: real("referral_balance").default(0),
+  referralCount: integer("referral_count").default(0),
+  referralBalance: money("referral_balance").default(0),
+  // Real referral payouts (sign-up bonuses + commissions), for stats
+  referralEarned: money("referral_earned").default(0),
   lastSeenAt: timestamp("last_seen_at").defaultNow(),
   lastWheelSpin: timestamp("last_wheel_spin"),
 });
@@ -65,15 +85,19 @@ export type GameType = typeof gameTypes[number];
 // Bet history table
 export const bets = pgTable("bets", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  odejs: text("user_id").notNull(),
+  odejs: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   gameType: text("game_type").notNull(),
-  amount: real("amount").notNull(),
-  multiplier: real("multiplier"),
-  payout: real("payout"),
+  currency: text("currency").notNull().default("usd"),
+  amount: money("amount").notNull(),
+  multiplier: doublePrecision("multiplier"),
+  payout: money("payout"),
   isWin: boolean("is_win").notNull(),
   gameData: text("game_data"),
   createdAt: timestamp("created_at").defaultNow(),
-});
+}, (t) => [
+  index("idx_bets_user_created").on(t.odejs, t.createdAt),
+  index("idx_bets_created").on(t.createdAt),
+]);
 
 export const insertBetSchema = createInsertSchema(bets).omit({
   id: true,
@@ -86,14 +110,17 @@ export type Bet = typeof bets.$inferSelect;
 // Withdrawal requests table
 export const withdrawals = pgTable("withdrawals", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  odejs: text("user_id").notNull(),
-  amount: real("amount").notNull(),
+  odejs: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  amount: money("amount").notNull(),
   walletAddress: text("wallet_address").notNull(),
   status: text("status").notNull().default("pending"),
   createdAt: timestamp("created_at").defaultNow(),
   processedAt: timestamp("processed_at"),
   processedBy: text("processed_by"),
-});
+}, (t) => [
+  index("idx_withdrawals_user").on(t.odejs),
+  index("idx_withdrawals_status").on(t.status),
+]);
 
 export const insertWithdrawalSchema = createInsertSchema(withdrawals).omit({
   id: true,
@@ -132,21 +159,21 @@ export const settings = pgTable("settings", {
   pokerBot3Enabled: boolean("poker_bot3_enabled").default(true),
   pokerBotWinRate: integer("poker_bot_win_rate").default(55), // Bot advantage percentage (higher = bots win more)
   // Bot daily budgets - each bot has $3000 daily that replenishes at midnight
-  pokerBot1BudgetUsed: real("poker_bot1_budget_used").default(0), // Amount spent today
-  pokerBot2BudgetUsed: real("poker_bot2_budget_used").default(0),
-  pokerBot3BudgetUsed: real("poker_bot3_budget_used").default(0),
+  pokerBot1BudgetUsed: money("poker_bot1_budget_used").default(0), // Amount spent today
+  pokerBot2BudgetUsed: money("poker_bot2_budget_used").default(0),
+  pokerBot3BudgetUsed: money("poker_bot3_budget_used").default(0),
   pokerBotBudgetResetDate: text("poker_bot_budget_reset_date"), // Last reset date (YYYY-MM-DD)
   // Game-specific RTP settings (percentage 1-100)
   luxeRtpPercent: integer("luxe_rtp_percent").default(45), // The Luxe slot RTP (45% = house advantage)
   egyptRtpPercent: integer("egypt_rtp_percent").default(45), // Egypt slot RTP
-  egyptMaxProfit: real("egypt_max_profit").default(50), // Max profit before forced losses ($)
+  egyptMaxProfit: money("egypt_max_profit").default(50), // Max profit before forced losses ($)
   minedropRtpPercent: integer("minedrop_rtp_percent").default(45), // Minedrop RTP
-  minedropMaxProfit: real("minedrop_max_profit").default(50), // Max profit before forced losses ($)
+  minedropMaxProfit: money("minedrop_max_profit").default(50), // Max profit before forced losses ($)
   // Win Limiting System (prevents casino bankruptcy - applies to ALL games except poker)
   // AGGRESSIVE DEFAULTS: Prevents $0.10 -> $100+ wins
   winLimitEnabled: boolean("win_limit_enabled").default(true), // Enable win limiting
   maxWinMultiplier: integer("max_win_multiplier").default(20), // Max win = bet * this multiplier (20x = $2 max from $0.10)
-  maxAbsoluteWin: real("max_absolute_win").default(25), // Absolute max win per spin regardless of bet ($25)
+  maxAbsoluteWin: money("max_absolute_win").default(25), // Absolute max win per spin regardless of bet ($25)
   lossRecoveryPercent: integer("loss_recovery_percent").default(30), // If user is at loss, max win is this % of losses
   // Social links
   telegramChannelLink: text("telegram_channel_link"), // Admin-configurable Telegram channel link
@@ -160,7 +187,7 @@ export type Settings = typeof settings.$inferSelect;
 export const promoCodes = pgTable("promo_codes", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   code: text("code").notNull().unique(),
-  bonusAmount: real("bonus_amount").notNull(),
+  bonusAmount: money("bonus_amount").notNull(),
   rewardType: text("reward_type").default("usd"), // "usd" or "stars"
   maxUses: integer("max_uses").default(0),
   currentUses: integer("current_uses").default(0),
@@ -181,24 +208,28 @@ export type PromoCode = typeof promoCodes.$inferSelect;
 // User promo code usage tracking
 export const promoCodeUsage = pgTable("promo_code_usage", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  odejs: text("user_id").notNull(),
-  promoCodeId: text("promo_code_id").notNull(),
+  odejs: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  promoCodeId: text("promo_code_id").notNull().references(() => promoCodes.id, { onDelete: "cascade" }),
   usedAt: timestamp("used_at").defaultNow(),
-});
+}, (t) => [
+  uniqueIndex("uq_promo_usage_user_code").on(t.odejs, t.promoCodeId),
+]);
 
 export type PromoCodeUsage = typeof promoCodeUsage.$inferSelect;
 
-// User slot session profit tracking (for anti-loss system)
+// User slot session profit tracking (used by the win limiter for every game)
 export const userSlotSessions = pgTable("user_slot_sessions", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  odejs: text("user_id").notNull(),
+  odejs: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   gameType: text("game_type").notNull(), // egypt, luxe, etc.
-  sessionProfit: real("session_profit").default(0), // Current session profit (positive = won, negative = lost)
-  totalWagered: real("total_wagered").default(0),
-  totalWon: real("total_won").default(0),
+  sessionProfit: money("session_profit").default(0), // Current session profit (positive = won, negative = lost)
+  totalWagered: money("total_wagered").default(0),
+  totalWon: money("total_won").default(0),
   lastSpinAt: timestamp("last_spin_at").defaultNow(),
   resetAt: timestamp("reset_at"), // When profit was last reset
-});
+}, (t) => [
+  uniqueIndex("uq_slot_session_user_game").on(t.odejs, t.gameType),
+]);
 
 export type UserSlotSession = typeof userSlotSessions.$inferSelect;
 
@@ -214,7 +245,9 @@ export const chatMessages = pgTable("chat_messages", {
   isAdmin: boolean("is_admin").default(false), // Admin messages show "Admin" label
   message: text("message").notNull(),
   createdAt: timestamp("created_at").defaultNow(),
-});
+}, (t) => [
+  index("idx_chat_created").on(t.createdAt),
+]);
 
 export const insertChatMessageSchema = createInsertSchema(chatMessages).omit({
   id: true,
@@ -240,7 +273,7 @@ export const raffles = pgTable("raffles", {
   prizeDescription: text("prize_description"), // What winners get
   prizeDescriptionRu: text("prize_description_ru"),
   maxWinners: integer("max_winners").notNull().default(1), // Number of winners to pick
-  minDeposit: real("min_deposit").default(0), // Minimum deposit requirement to enter
+  minDeposit: money("min_deposit").default(0), // Minimum deposit requirement to enter
   requiredVipTier: text("required_vip_tier"), // null = no requirement, "gold", "diamond", "godOfWin"
   currentParticipants: integer("current_participants").default(0),
   status: text("status").notNull().default("draft"),
@@ -265,12 +298,14 @@ export type Raffle = typeof raffles.$inferSelect;
 export const raffleEntries = pgTable("raffle_entries", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   raffleId: text("raffle_id").notNull(),
-  odejs: text("user_id").notNull(),
+  odejs: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   username: text("username"),
   firstName: text("first_name"),
   vipTier: text("vip_tier"),
   joinedAt: timestamp("joined_at").defaultNow(),
-});
+}, (t) => [
+  uniqueIndex("uq_raffle_entry_user").on(t.raffleId, t.odejs),
+]);
 
 export const insertRaffleEntrySchema = createInsertSchema(raffleEntries).omit({
   id: true,
@@ -304,8 +339,8 @@ export const tournaments = pgTable("tournaments", {
   description: text("description"),
   descriptionRu: text("description_ru"),
   gameType: text("game_type"),
-  entryFee: real("entry_fee").notNull().default(0),
-  prizePool: real("prize_pool").notNull(),
+  entryFee: money("entry_fee").notNull().default(0),
+  prizePool: money("prize_pool").notNull(),
   minPlayers: integer("min_players").default(2),
   maxPlayers: integer("max_players").default(100),
   currentPlayers: integer("current_players").default(0),
@@ -321,14 +356,16 @@ export type Tournament = typeof tournaments.$inferSelect;
 export const tournamentEntries = pgTable("tournament_entries", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   tournamentId: text("tournament_id").notNull(),
-  odejs: text("user_id").notNull(),
-  score: real("score").default(0),
-  wagered: real("wagered").default(0),
+  odejs: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  score: money("score").default(0),
+  wagered: money("wagered").default(0),
   wins: integer("wins").default(0),
   rank: integer("rank"),
-  prize: real("prize"),
+  prize: money("prize"),
   joinedAt: timestamp("joined_at").defaultNow(),
-});
+}, (t) => [
+  uniqueIndex("uq_tournament_entry_user").on(t.tournamentId, t.odejs),
+]);
 export const insertTournamentEntrySchema = createInsertSchema(tournamentEntries).omit({ id: true, joinedAt: true, score: true, wagered: true, wins: true, rank: true, prize: true });
 export type InsertTournamentEntry = z.infer<typeof insertTournamentEntrySchema>;
 export type TournamentEntry = typeof tournamentEntries.$inferSelect;
@@ -336,15 +373,68 @@ export type TournamentEntry = typeof tournamentEntries.$inferSelect;
 // Balance history table - tracks all balance changes
 export const balanceHistory = pgTable("balance_history", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  odejs: text("user_id").notNull(),
-  amount: real("amount").notNull(),
-  balanceAfter: real("balance_after").notNull(),
+  odejs: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  currency: text("currency").notNull().default("usd"), // usd | stars | referral
+  amount: money("amount").notNull(),
+  balanceAfter: money("balance_after").notNull(),
   type: text("type").notNull(), // 'bet', 'win', 'deposit', 'withdraw', 'promo', 'referral', 'admin'
   description: text("description"),
   createdAt: timestamp("created_at").defaultNow(),
-});
+}, (t) => [
+  index("idx_balance_history_user_created").on(t.odejs, t.createdAt),
+]);
 
 export type BalanceHistory = typeof balanceHistory.$inferSelect;
+
+// Server-side state of multi-step game rounds (crash, mines, blackjack, slot bonus rounds).
+// The client only sends actions; outcome-relevant data never leaves the server early.
+export const gameRounds = pgTable("game_rounds", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  odejs: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  gameType: text("game_type").notNull(),
+  currency: text("currency").notNull().default("usd"),
+  betAmount: money("bet_amount").notNull(),
+  state: text("state").notNull(), // JSON
+  status: text("status").notNull().default("active"), // active | won | lost | refunded
+  payout: money("payout").default(0),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+}, (t) => [
+  index("idx_game_rounds_user_game_status").on(t.odejs, t.gameType, t.status),
+]);
+
+export type GameRound = typeof gameRounds.$inferSelect;
+
+// Crypto deposits: credited only after an admin confirms the transaction on-chain.
+export const deposits = pgTable("deposits", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  odejs: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  network: text("network").notNull(), // ton | trc20
+  amount: money("amount").notNull(),
+  txHash: text("tx_hash").notNull(),
+  status: text("status").notNull().default("pending"), // pending | approved | rejected
+  createdAt: timestamp("created_at").defaultNow(),
+  processedAt: timestamp("processed_at"),
+  processedBy: text("processed_by"),
+}, (t) => [
+  uniqueIndex("uq_deposits_tx_hash").on(t.txHash),
+  index("idx_deposits_status").on(t.status),
+]);
+
+export type Deposit = typeof deposits.$inferSelect;
+
+// Telegram Stars payments: unique charge id prevents double crediting across restarts.
+export const starsPayments = pgTable("stars_payments", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  odejs: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  amount: money("amount").notNull(),
+  chargeId: text("charge_id").notNull(),
+  createdAt: timestamp("created_at").defaultNow(),
+}, (t) => [
+  uniqueIndex("uq_stars_payments_charge").on(t.chargeId),
+]);
+
+export type StarsPayment = typeof starsPayments.$inferSelect;
 
 // Game configuration
 export interface GameConfig {
@@ -464,12 +554,12 @@ export const pokerTables = pgTable("poker_tables", {
   countryFlag: text("country_flag").notNull(), // emoji flag
   limit: text("limit").notNull(), // NL2, NL5, etc.
   maxSeats: integer("max_seats").notNull().default(9),
-  smallBlind: real("small_blind").notNull(),
-  bigBlind: real("big_blind").notNull(),
-  minBuyIn: real("min_buy_in").notNull(),
-  maxBuyIn: real("max_buy_in").notNull(),
+  smallBlind: money("small_blind").notNull(),
+  bigBlind: money("big_blind").notNull(),
+  minBuyIn: money("min_buy_in").notNull(),
+  maxBuyIn: money("max_buy_in").notNull(),
   rakePercent: real("rake_percent").notNull().default(5),
-  rakeCap: real("rake_cap").notNull(), // max rake in BB
+  rakeCap: real("rake_cap").notNull(), // max rake per hand, in big blinds (cap in $ = rakeCap * bigBlind)
   currentPlayers: integer("current_players").notNull().default(0),
   isActive: boolean("is_active").default(true),
   createdAt: timestamp("created_at").defaultNow(),
@@ -483,15 +573,16 @@ export const pokerSeats = pgTable("poker_seats", {
   tableId: text("table_id").notNull(),
   odejs: text("user_id").notNull(),
   seatNumber: integer("seat_number").notNull(), // 0-8 for 9-max, 0-5 for 6-max
-  chipStack: real("chip_stack").notNull(),
+  chipStack: money("chip_stack").notNull(),
   isActive: boolean("is_active").default(true),
   isSittingOut: boolean("is_sitting_out").default(false),
   joinedAt: timestamp("joined_at").defaultNow(),
-});
-
-// Note: Need to add unique index via SQL migration:
-// CREATE UNIQUE INDEX idx_active_seat ON poker_seats (table_id, seat_number) WHERE is_active = true;
-// CREATE UNIQUE INDEX idx_active_player ON poker_seats (table_id, user_id) WHERE is_active = true;
+}, (t) => [
+  // One active seat per position and one active seat per player per table
+  uniqueIndex("idx_active_seat").on(t.tableId, t.seatNumber).where(sql`is_active = true`),
+  uniqueIndex("idx_active_player").on(t.tableId, t.odejs).where(sql`is_active = true`),
+  index("idx_poker_seats_user").on(t.odejs),
+]);
 
 export type PokerSeat = typeof pokerSeats.$inferSelect;
 
@@ -500,15 +591,15 @@ export const pokerHands = pgTable("poker_hands", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   tableId: text("table_id").notNull(),
   handNumber: integer("hand_number").notNull(),
-  smallBlind: real("small_blind").notNull(),
-  bigBlind: real("big_blind").notNull(),
-  pot: real("pot").notNull().default(0),
-  rake: real("rake").notNull().default(0),
+  smallBlind: money("small_blind").notNull(),
+  bigBlind: money("big_blind").notNull(),
+  pot: money("pot").notNull().default(0),
+  rake: money("rake").notNull().default(0),
   communityCards: text("community_cards"), // JSON array of cards
   winners: text("winners"), // JSON array of winner info
   status: text("status").notNull().default("preflop"), // preflop, flop, turn, river, showdown, finished
   dealerSeat: integer("dealer_seat").notNull(),
-  currentBet: real("current_bet").notNull().default(0),
+  currentBet: money("current_bet").notNull().default(0),
   currentTurn: integer("current_turn"), // seat number of current player
   createdAt: timestamp("created_at").defaultNow(),
   finishedAt: timestamp("finished_at"),
@@ -523,12 +614,12 @@ export const playerHands = pgTable("player_hands", {
   odejs: text("user_id").notNull(),
   seatNumber: integer("seat_number").notNull(),
   holeCards: text("hole_cards"), // JSON array of 2 cards (hidden from others)
-  betAmount: real("bet_amount").notNull().default(0),
-  totalBetInHand: real("total_bet_in_hand").notNull().default(0),
+  betAmount: money("bet_amount").notNull().default(0),
+  totalBetInHand: money("total_bet_in_hand").notNull().default(0),
   isFolded: boolean("is_folded").default(false),
   isAllIn: boolean("is_all_in").default(false),
   hasActed: boolean("has_acted").default(false),
-  winAmount: real("win_amount").default(0),
+  winAmount: money("win_amount").default(0),
 });
 
 export type PlayerHand = typeof playerHands.$inferSelect;
@@ -846,3 +937,24 @@ export interface PokerPlayerState {
   isReady: boolean; // false = away
   handStrength?: string; // e.g. "Pair", "Two Pair", "Flush"
 }
+
+// ============ DAILY WHEEL (single source of truth for server and client) ============
+// Segment index 0 = top segment (under the pointer). weight = relative probability.
+export const DAILY_WHEEL_SEGMENTS = [
+  { prize: 12, label: "$12.00", color: "#8b5cf6", weight: 3 },
+  { prize: 0.6, label: "$0.60", color: "#3b82f6", weight: 7.5 },
+  { prize: 0.12, label: "$0.12", color: "#ec4899", weight: 25 },
+  { prize: 0, label: "$0", color: "#374151", weight: 15 },
+  { prize: 3, label: "$3.00", color: "#3b82f6", weight: 7 },
+  { prize: 0.3, label: "$0.30", color: "#ec4899", weight: 20 },
+  { prize: 0.6, label: "$0.60", color: "#8b5cf6", weight: 7.5 },
+  { prize: 0, label: "$0", color: "#374151", weight: 15 },
+] as const;
+
+// Spin&Go is not finished (no table is created and prizes are never paid),
+// so registration is switched off until it is implemented end to end.
+export const SPIN_GO_ENABLED = false;
+
+// Shared request schema for a simple bet
+export const currencySchema = z.enum(["usd", "stars"]);
+export type Currency = z.infer<typeof currencySchema>;

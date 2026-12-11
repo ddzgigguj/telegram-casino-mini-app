@@ -1,5 +1,6 @@
+import { USER_QUERY_KEY } from "@/lib/auth";
 import { useState, useEffect, useRef, useCallback } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { GameHeader } from "@/components/GameHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,320 +24,298 @@ type GamePhase = "betting" | "preparing" | "running" | "crashed";
 const BETTING_TIME = 5000;
 const PREPARING_TIME = 3000;
 const CRASH_DISPLAY_TIME = 2000;
+const STATUS_POLL_MS = 300;
+
+// Same curve the server uses: multiplier(t) = e^(0.1 * t_seconds)
+function multiplierAt(elapsedMs: number) {
+  return Math.floor(Math.exp(0.1 * Math.max(0, elapsedMs) / 1000) * 100) / 100;
+}
 
 export function CrashGame({ balance, onBalanceChange, onBack }: CrashGameProps) {
   const gameConfig = gamesConfig.find((g) => g.id === "crash")!;
-  const { hapticFeedback, user } = useTelegram();
+  const { hapticFeedback } = useTelegram();
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const { setCurrentGame } = useAudio();
   const { t } = useLanguage();
-  // Games always use USD - Stars are only for conversion, not playing
-  
-  // Game state
+
   const [phase, setPhase] = useState<GamePhase>("betting");
   const [multiplier, setMultiplier] = useState(1.0);
   const [phaseTimeLeft, setPhaseTimeLeft] = useState(BETTING_TIME);
-  
-  // Betting state
+
   const [betAmount, setBetAmount] = useState(1);
   const [lastBetAmount, setLastBetAmount] = useState(1);
   const [hasBet, setHasBet] = useState(false);
   const [hasCashedOut, setHasCashedOut] = useState(false);
   const [cashOutMultiplier, setCashOutMultiplier] = useState(0);
-  
-  // Auto features
+  const [cashOutPayout, setCashOutPayout] = useState(0);
+
   const [autoBet, setAutoBet] = useState(false);
   const [autoCashout, setAutoCashout] = useState(false);
   const [autoCashoutAt, setAutoCashoutAt] = useState(2.0);
-  
-  // History
-  const [history, setHistory] = useState<number[]>([2.34, 1.12, 5.67, 1.45, 3.21, 1.89, 4.56, 2.10]);
-  
-  // Refs for stable values in callbacks
+
+  // C-04: only real results of this player's rounds (no invented history)
+  const [history, setHistory] = useState<number[]>([]);
+
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const animationRef = useRef<number | null>(null);
   const startTimeRef = useRef<number>(0);
-  const starsRef = useRef<{x: number; y: number; size: number; speed: number}[]>([]);
+  const starsRef = useRef<{ x: number; y: number; size: number; speed: number }[]>([]);
+  /** Known crash point: only for rounds without a bet (visual) or after the server revealed it. */
   const crashPointRef = useRef<number>(0);
-  const hasBetRef = useRef<boolean>(false);
-  const hasCashedOutRef = useRef<boolean>(false);
-  const lastBetAmountRef = useRef<number>(1);
+  const gameIdRef = useRef<string | null>(null);
+  const hasBetRef = useRef(false);
+  const hasCashedOutRef = useRef(false);
+  const cashingOutRef = useRef(false);
+  const lastBetAmountRef = useRef(1);
   const phaseRef = useRef<GamePhase>("betting");
-  const isBettingRef = useRef<boolean>(false); // Prevent duplicate bets
-  
-  // Timer refs for cleanup
-  const phaseTimerRef = useRef<NodeJS.Timeout | null>(null);
-  const countdownIntervalRef = useRef<NodeJS.Timeout | null>(null);
+  const balanceRef = useRef(balance);
+  const autoBetRef = useRef(autoBet);
+  const autoCashoutRef = useRef(autoCashout);
+  const autoCashoutAtRef = useRef(autoCashoutAt);
 
-  // Sync refs with state
+  const phaseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const countdownIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
   useEffect(() => { hasBetRef.current = hasBet; }, [hasBet]);
   useEffect(() => { hasCashedOutRef.current = hasCashedOut; }, [hasCashedOut]);
   useEffect(() => { lastBetAmountRef.current = lastBetAmount; }, [lastBetAmount]);
   useEffect(() => { phaseRef.current = phase; }, [phase]);
+  useEffect(() => { balanceRef.current = balance; }, [balance]);
+  useEffect(() => { autoBetRef.current = autoBet; }, [autoBet]);
+  useEffect(() => { autoCashoutRef.current = autoCashout; }, [autoCashout]);
+  useEffect(() => { autoCashoutAtRef.current = autoCashoutAt; }, [autoCashoutAt]);
 
   useEffect(() => {
     setCurrentGame("crash");
   }, [setCurrentGame]);
 
-  // Initialize stars
   useEffect(() => {
-    const stars: {x: number; y: number; size: number; speed: number}[] = [];
-    for (let i = 0; i < 100; i++) {
-      stars.push({
-        x: Math.random(),
-        y: Math.random(),
-        size: Math.random() * 2 + 0.5,
-        speed: Math.random() * 2 + 1
-      });
-    }
-    starsRef.current = stars;
+    starsRef.current = Array.from({ length: 100 }, () => ({
+      x: Math.random(),
+      y: Math.random(),
+      size: Math.random() * 2 + 0.5,
+      speed: Math.random() * 2 + 1,
+    }));
   }, []);
 
-  // Clear all timers helper
+  const stopPolling = useCallback(() => {
+    if (pollRef.current) {
+      clearInterval(pollRef.current);
+      pollRef.current = null;
+    }
+  }, []);
+
   const clearAllTimers = useCallback(() => {
-    if (phaseTimerRef.current) {
-      clearTimeout(phaseTimerRef.current);
-      phaseTimerRef.current = null;
+    if (phaseTimerRef.current) clearTimeout(phaseTimerRef.current);
+    if (countdownIntervalRef.current) clearInterval(countdownIntervalRef.current);
+    if (animationRef.current) cancelAnimationFrame(animationRef.current);
+    phaseTimerRef.current = null;
+    countdownIntervalRef.current = null;
+    animationRef.current = null;
+    stopPolling();
+  }, [stopPolling]);
+
+  const refreshUser = useCallback((newBalance?: number) => {
+    if (newBalance !== undefined) onBalanceChange(newBalance);
+    queryClient.invalidateQueries({ queryKey: USER_QUERY_KEY });
+  }, [onBalanceChange, queryClient]);
+
+  // Function refs break the circular dependencies between the phase functions
+  const startBettingPhaseRef = useRef<() => void>(() => {});
+  const handleCrashRef = useRef<(point: number) => void>(() => {});
+
+  const handleCrash = useCallback((finalCrashPoint: number) => {
+    if (phaseRef.current === "crashed") return;
+    clearAllTimers();
+    phaseRef.current = "crashed";
+    setPhase("crashed");
+    setMultiplier(finalCrashPoint);
+    hapticFeedback("heavy");
+
+    if (gameIdRef.current) {
+      setHistory((prev) => [finalCrashPoint, ...prev.slice(0, 7)]);
+      refreshUser();
     }
-    if (countdownIntervalRef.current) {
-      clearInterval(countdownIntervalRef.current);
-      countdownIntervalRef.current = null;
-    }
-    if (animationRef.current) {
-      cancelAnimationFrame(animationRef.current);
-      animationRef.current = null;
+    gameIdRef.current = null;
+
+    phaseTimerRef.current = setTimeout(() => {
+      startBettingPhaseRef.current();
+      if (autoBetRef.current && lastBetAmountRef.current <= balanceRef.current) {
+        setHasBet(true);
+        hasBetRef.current = true;
+      }
+    }, CRASH_DISPLAY_TIME);
+  }, [clearAllTimers, hapticFeedback, refreshUser]);
+  handleCrashRef.current = handleCrash;
+
+  const pollStatus = useCallback(async () => {
+    const gameId = gameIdRef.current;
+    if (!gameId || hasCashedOutRef.current) return;
+    try {
+      const res = await fetch(`/api/games/crash/${gameId}/status`);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.crashed && typeof data.crashPoint === "number") {
+        handleCrashRef.current(data.crashPoint);
+      }
+    } catch {
+      /* network hiccup: the next poll retries */
     }
   }, []);
 
-  const startMutation = useMutation({
-    mutationFn: async (amount: number) => {
-      const response = await apiRequest("POST", "/api/games/crash/start", {
-        odejs: user?.id || "demo",
-        amount,
-        currency: "usd",
-      });
-      return response.json();
-    },
-    onSuccess: (data) => {
-      crashPointRef.current = data.crashPoint;
-      if (data.newBalance !== undefined) {
-        onBalanceChange(data.newBalance);
-      }
-      setHasBet(true);
-      setLastBetAmount(betAmount);
-      isBettingRef.current = false;
-    },
-    onError: () => {
-      toast({
-        title: t("error"),
-        description: t("failedToBet"),
-        variant: "destructive",
-      });
-      setHasBet(false);
-      isBettingRef.current = false;
-    },
-  });
-
-  const cashoutMutation = useMutation({
-    mutationFn: async ({ betAmt, mult }: { betAmt: number; mult: number }) => {
-      const response = await apiRequest("POST", "/api/games/crash/cashout", {
-        odejs: user?.id || "demo",
-        betAmount: betAmt,
-        multiplier: mult,
-        currency: "usd",
-      });
-      return response.json();
-    },
-    onSuccess: (data) => {
-      if (data.newBalance !== undefined) {
-        onBalanceChange(data.newBalance);
-      }
-      queryClient.invalidateQueries({ queryKey: ["/api/users/telegram"] });
-    },
-  });
-
-  const crashedMutation = useMutation({
-    mutationFn: async ({ betAmt, crash }: { betAmt: number; crash: number }) => {
-      const response = await apiRequest("POST", "/api/games/crash/crashed", {
-        odejs: user?.id || "demo",
-        betAmount: betAmt,
-        crashPoint: crash,
-        currency: "usd",
-      });
-      return response.json();
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/users/telegram"] });
-    },
-  });
-
-  // Place bet function
-  const placeBet = useCallback((amount: number) => {
-    if (phaseRef.current !== "betting") return;
-    if (isBettingRef.current) return; // Prevent duplicate
-    if (amount > balance) {
-      toast({ title: t("insufficientFunds"), variant: "destructive" });
-      return;
-    }
-    
-    isBettingRef.current = true;
-    setBetAmount(amount);
-    hapticFeedback("medium");
-    startMutation.mutate(amount);
-  }, [balance, hapticFeedback, startMutation, toast]);
-
-  // Cashout function
-  const cashOut = useCallback(() => {
-    if (phaseRef.current !== "running" || hasCashedOutRef.current || !hasBetRef.current) return;
-    
-    setHasCashedOut(true);
-    const currentMult = multiplier;
-    setCashOutMultiplier(currentMult);
-    hapticFeedback("heavy");
-    setHistory(prev => [currentMult, ...prev.slice(0, 7)]);
-    
-    cashoutMutation.mutate({ betAmt: lastBetAmountRef.current, mult: currentMult });
-    
-    toast({
-      title: t("cashedOut"),
-      description: `+$${(lastBetAmountRef.current * currentMult).toFixed(2)} на ${currentMult.toFixed(2)}x`,
-    });
-  }, [multiplier, hapticFeedback, cashoutMutation, toast]);
-
-  // Start betting phase
-  const startBettingPhase = useCallback(() => {
+  const startRunningPhase = useCallback(async () => {
     clearAllTimers();
-    
-    setPhase("betting");
-    setMultiplier(1.0);
-    setHasCashedOut(false);
-    setCashOutMultiplier(0);
-    setHasBet(false);
-    setPhaseTimeLeft(BETTING_TIME);
     crashPointRef.current = 0;
-    isBettingRef.current = false;
+    gameIdRef.current = null;
 
-    // Start countdown
-    let timeLeft = BETTING_TIME;
-    countdownIntervalRef.current = setInterval(() => {
-      timeLeft -= 100;
-      setPhaseTimeLeft(Math.max(0, timeLeft));
-    }, 100);
+    if (hasBetRef.current) {
+      try {
+        // G-01: the round (and its crash point) is created and kept on the server
+        const res = await apiRequest("POST", "/api/games/crash/start", {
+          amount: lastBetAmountRef.current,
+          currency: "usd",
+        });
+        const data = await res.json();
+        gameIdRef.current = data.gameId;
+        refreshUser(data.newBalance);
+      } catch (error: any) {
+        toast({ title: t("error"), description: error?.message || t("failedToBet"), variant: "destructive" });
+        setHasBet(false);
+        hasBetRef.current = false;
+      }
+    }
 
-    // Schedule transition to preparing phase
-    phaseTimerRef.current = setTimeout(() => {
-      startPreparingPhase();
-    }, BETTING_TIME);
-  }, [clearAllTimers]);
+    if (!gameIdRef.current) {
+      // No money involved: a purely visual round
+      crashPointRef.current = 1 + Math.random() * 4;
+    } else {
+      pollRef.current = setInterval(pollStatus, STATUS_POLL_MS);
+    }
 
-  // Start preparing phase
+    startTimeRef.current = Date.now();
+    phaseRef.current = "running";
+    setPhase("running");
+  }, [clearAllTimers, pollStatus, refreshUser, toast, t]);
+
   const startPreparingPhase = useCallback(() => {
     clearAllTimers();
-    
     setPhase("preparing");
     setPhaseTimeLeft(PREPARING_TIME);
-
-    // Generate crash point if no bet was placed
-    if (!hasBetRef.current) {
-      crashPointRef.current = Math.random() < 0.5 
-        ? 1 + Math.random() * 0.5 
-        : 1 + Math.random() * 10;
-    }
-
-    // Start countdown
     let timeLeft = PREPARING_TIME;
     countdownIntervalRef.current = setInterval(() => {
       timeLeft -= 100;
       setPhaseTimeLeft(Math.max(0, timeLeft));
     }, 100);
+    phaseTimerRef.current = setTimeout(() => { void startRunningPhase(); }, PREPARING_TIME);
+  }, [clearAllTimers, startRunningPhase]);
 
-    // Schedule transition to running phase
-    phaseTimerRef.current = setTimeout(() => {
-      startRunningPhase();
-    }, PREPARING_TIME);
-  }, [clearAllTimers]);
-
-  // Start running phase
-  const startRunningPhase = useCallback(() => {
+  const startBettingPhase = useCallback(() => {
     clearAllTimers();
-    
-    setPhase("running");
-    startTimeRef.current = Date.now();
-    
-    // Animation loop will handle the game
-  }, [clearAllTimers]);
+    setPhase("betting");
+    setMultiplier(1.0);
+    setHasCashedOut(false);
+    hasCashedOutRef.current = false;
+    cashingOutRef.current = false;
+    setCashOutMultiplier(0);
+    setCashOutPayout(0);
+    setHasBet(false);
+    hasBetRef.current = false;
+    setPhaseTimeLeft(BETTING_TIME);
+    crashPointRef.current = 0;
+    gameIdRef.current = null;
 
-  // Handle crash
-  const handleCrash = useCallback((finalCrashPoint: number) => {
-    clearAllTimers();
-    
-    setPhase("crashed");
-    setMultiplier(finalCrashPoint);
-    hapticFeedback("heavy");
-    
-    setHistory(prev => [finalCrashPoint, ...prev.slice(0, 7)]);
-    
-    if (hasBetRef.current && !hasCashedOutRef.current) {
-      crashedMutation.mutate({ betAmt: lastBetAmountRef.current, crash: finalCrashPoint });
+    let timeLeft = BETTING_TIME;
+    countdownIntervalRef.current = setInterval(() => {
+      timeLeft -= 100;
+      setPhaseTimeLeft(Math.max(0, timeLeft));
+    }, 100);
+    phaseTimerRef.current = setTimeout(startPreparingPhase, BETTING_TIME);
+  }, [clearAllTimers, startPreparingPhase]);
+  startBettingPhaseRef.current = startBettingPhase;
+
+  // The bet is reserved for the next launch; the server debits it when the round starts.
+  const placeBet = useCallback((amount: number) => {
+    if (phaseRef.current !== "betting") return;
+    if (amount > balance) {
+      toast({ title: t("insufficientFunds"), variant: "destructive" });
+      return;
     }
+    if (amount < gameConfig.minBet || amount > gameConfig.maxBet) return;
+    setLastBetAmount(amount);
+    lastBetAmountRef.current = amount;
+    setHasBet(true);
+    hasBetRef.current = true;
+    hapticFeedback("medium");
+  }, [balance, gameConfig.minBet, gameConfig.maxBet, hapticFeedback, toast, t]);
 
-    // Schedule next round
-    phaseTimerRef.current = setTimeout(() => {
-      // Auto-bet for next round if enabled
-      if (autoBet && lastBetAmountRef.current <= balance) {
-        setTimeout(() => {
-          if (phaseRef.current === "betting" && !isBettingRef.current) {
-            placeBet(lastBetAmountRef.current);
-          }
-        }, 500);
+  const cashOut = useCallback(async () => {
+    const gameId = gameIdRef.current;
+    if (phaseRef.current !== "running" || !gameId || hasCashedOutRef.current || cashingOutRef.current) return;
+    cashingOutRef.current = true;
+    hapticFeedback("heavy");
+    try {
+      // The server decides the multiplier from its own clock.
+      const res = await apiRequest("POST", "/api/games/crash/cashout", { gameId });
+      const data = await res.json();
+      if (data.success) {
+        setHasCashedOut(true);
+        hasCashedOutRef.current = true;
+        stopPolling();
+        setCashOutMultiplier(data.multiplier);
+        setCashOutPayout(data.payout);
+        crashPointRef.current = data.crashPoint;
+        setHistory((prev) => [data.crashPoint, ...prev.slice(0, 7)]);
+        gameIdRef.current = null;
+        refreshUser(data.newBalance);
+        toast({
+          title: t("cashedOut"),
+          description: `+$${Number(data.payout).toFixed(2)} (${Number(data.multiplier).toFixed(2)}x)`,
+        });
+      } else if (data.crashed) {
+        handleCrashRef.current(data.crashPoint);
       }
-      startBettingPhase();
-    }, CRASH_DISPLAY_TIME);
-  }, [clearAllTimers, hapticFeedback, crashedMutation, autoBet, balance, placeBet, startBettingPhase]);
+    } catch (error: any) {
+      toast({ title: t("error"), description: error?.message, variant: "destructive" });
+    } finally {
+      cashingOutRef.current = false;
+    }
+  }, [hapticFeedback, refreshUser, stopPolling, toast, t]);
+  const cashOutRef = useRef(cashOut);
+  cashOutRef.current = cashOut;
 
-  // Game running animation
+  // Animation loop: reads everything through refs, so it is not restarted on every render
   useEffect(() => {
     if (phase !== "running") return;
-
     const runGame = () => {
-      const elapsed = (Date.now() - startTimeRef.current) / 1000;
-      const currentMultiplier = Math.pow(Math.E, elapsed * 0.1);
-      
-      setMultiplier(parseFloat(currentMultiplier.toFixed(2)));
+      const current = multiplierAt(Date.now() - startTimeRef.current);
+      setMultiplier(current);
 
-      // Auto cashout check
-      if (autoCashout && hasBetRef.current && !hasCashedOutRef.current && currentMultiplier >= autoCashoutAt) {
-        cashOut();
+      if (
+        autoCashoutRef.current && gameIdRef.current && !hasCashedOutRef.current &&
+        current >= autoCashoutAtRef.current
+      ) {
+        void cashOutRef.current();
       }
 
-      // Check for crash
-      if (crashPointRef.current > 0 && currentMultiplier >= crashPointRef.current) {
-        handleCrash(crashPointRef.current);
+      if (crashPointRef.current > 0 && current >= crashPointRef.current) {
+        handleCrashRef.current(crashPointRef.current);
         return;
       }
-
       animationRef.current = requestAnimationFrame(runGame);
     };
-
     animationRef.current = requestAnimationFrame(runGame);
-
     return () => {
-      if (animationRef.current) {
-        cancelAnimationFrame(animationRef.current);
-        animationRef.current = null;
-      }
+      if (animationRef.current) cancelAnimationFrame(animationRef.current);
+      animationRef.current = null;
     };
-  }, [phase, autoCashout, autoCashoutAt, cashOut, handleCrash]);
+  }, [phase]);
 
-  // Start game cycle on mount
   useEffect(() => {
-    startBettingPhase();
-    
-    return () => {
-      clearAllTimers();
-    };
-  }, [startBettingPhase, clearAllTimers]);
+    startBettingPhaseRef.current();
+    return () => clearAllTimers();
+  }, [clearAllTimers]);
 
   // Canvas drawing
   const getBackgroundGradient = useCallback((mult: number, crashed: boolean) => {
@@ -548,7 +527,7 @@ export function CrashGame({ balance, onBalanceChange, onBack }: CrashGameProps) 
                 )}
                 {hasCashedOut && (
                   <p className="text-emerald-400 font-medium mt-2 text-sm">
-                    {t("cashoutAt")} {cashOutMultiplier.toFixed(2)}x (+${(lastBetAmount * cashOutMultiplier).toFixed(2)})
+                    {t("cashoutAt")} {cashOutMultiplier.toFixed(2)}x (+${cashOutPayout.toFixed(2)})
                   </p>
                 )}
               </div>
@@ -600,7 +579,7 @@ export function CrashGame({ balance, onBalanceChange, onBack }: CrashGameProps) 
                 <Button
                   className="h-12 px-8 text-lg font-bold bg-emerald-600 hover:bg-emerald-700"
                   onClick={() => placeBet(betAmount)}
-                  disabled={betAmount > balance || betAmount < gameConfig.minBet || startMutation.isPending}
+                  disabled={betAmount > balance || betAmount < gameConfig.minBet}
                   data-testid="button-place-bet"
                 >
                   {t("bet")}

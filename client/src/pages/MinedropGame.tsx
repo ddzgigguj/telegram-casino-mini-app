@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { GameHeader } from "@/components/GameHeader";
+import { apiRequest } from "@/lib/queryClient";
 import { useTelegram } from "@/components/TelegramProvider";
 import { useToast } from "@/hooks/use-toast";
 import { useAudio } from "@/components/AudioProvider";
@@ -283,7 +284,18 @@ export function MinedropGame({ balance, onBalanceChange, onBack }: MinedropGameP
   }
 
   useEffect(() => {
-    setCurrentGame("luxe");
+    setCurrentGame("minedrop");
+    // Unfinished free spins are kept on the server: offer to continue them
+    fetch("/api/games/free-spins")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        const fs = data?.minedrop_freespins;
+        if (fs && fs.remaining > 0) {
+          setPendingBonus({ freeSpins: fs.remaining, scatterCount: 3 });
+          setShowBonusModal(true);
+        }
+      })
+      .catch(() => {});
     return () => setCurrentGame("lobby");
   }, [setCurrentGame]);
 
@@ -309,19 +321,13 @@ export function MinedropGame({ balance, onBalanceChange, onBack }: MinedropGameP
     playSound("luxeSpin");
 
     try {
-      const response = await fetch("/api/games/minedrop/spin", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          odejs: user.id,
-          bet: bet,
-          isFreeSpins: freeSpins > 0,
-          extraChance: extraChance,
-          isBonusBuy: isBonusBuy,
-        }),
+      const response = await apiRequest("POST", "/api/games/minedrop/spin", {
+        bet,
+        isFreeSpins: freeSpins > 0,
+        extraChance,
+        isBonusBuy,
+        currency: "usd",
       });
-      
-      if (!response.ok) throw new Error("Spin failed");
       const result = await response.json();
       
       // PHASE 1: Reveal top reel column by column (slower - 250ms each)
@@ -547,7 +553,8 @@ export function MinedropGame({ balance, onBalanceChange, onBack }: MinedropGameP
       
       if (freeSpins > 0) {
         const newFreeSpinWins = freeSpinWins + result.totalWin;
-        setFreeSpins(prev => prev - 1);
+        // The server tracks how many free spins are left
+        setFreeSpins(result.freeSpinsRemaining ?? 0);
         if (result.totalWin > 0) {
           setFreeSpinWins(newFreeSpinWins);
         }
@@ -569,7 +576,7 @@ export function MinedropGame({ balance, onBalanceChange, onBack }: MinedropGameP
         }
         
         // Last free spin - show total win modal
-        if (freeSpins === 1 && !result.awardedFreeSpins) {
+        if ((result.freeSpinsRemaining ?? 0) === 0) {
           setTimeout(() => {
             setBlockGrid(initializeGrid());
             persistentGridRef.current = null;
@@ -607,9 +614,11 @@ export function MinedropGame({ balance, onBalanceChange, onBack }: MinedropGameP
         }
       }
       
-    } catch (error) {
+    } catch (error: any) {
       console.error("Spin error:", error);
-      toast({ title: "Ошибка спина", variant: "destructive" });
+      setAutoSpin(false);
+      autoSpinRef.current = false;
+      toast({ title: "Ошибка спина", description: error?.message, variant: "destructive" });
     } finally {
       setIsSpinning(false);
     }

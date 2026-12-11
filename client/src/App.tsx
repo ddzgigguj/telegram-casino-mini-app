@@ -6,7 +6,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { TelegramProvider, useTelegram } from "@/components/TelegramProvider";
 import { AudioProvider } from "@/components/AudioProvider";
 import { LanguageProvider } from "@/components/LanguageProvider";
-import { CurrencyProvider, useCurrency } from "@/components/CurrencyProvider";
+import { CurrencyProvider } from "@/components/CurrencyProvider";
 import { TonConnectUIProvider } from "@tonconnect/ui-react";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { WelcomePopup } from "@/components/WelcomePopup";
@@ -52,8 +52,7 @@ interface ActiveTableSession {
 }
 
 function GameApp() {
-  const { isReady, isLoading, user, refetchUser, telegramUser, isTelegram } = useTelegram();
-  const { currency, currentBalance } = useCurrency();
+  const { isReady, isLoading, user, refetchUser, authStatus } = useTelegram();
   const [currentScreen, setCurrentScreen] = useState<Screen>(null);
   const [selectedPokerTable, setSelectedPokerTable] = useState<SelectedPokerTable | null>(null);
   const [activeTables, setActiveTables] = useState<ActiveTableSession[]>([]);
@@ -61,13 +60,15 @@ function GameApp() {
   const [showLoading, setShowLoading] = useState(true);
   const [showWelcomePopup, setShowWelcomePopup] = useState(false);
 
+  // C-05: the welcome popup is shown once per app session, not after every user refetch
   useEffect(() => {
-    if (user && !showLoading) {
+    if (user && !showLoading && !sessionStorage.getItem("welcome_shown")) {
       setShowWelcomePopup(true);
     }
-  }, [user, showLoading]);
+  }, [user?.id, showLoading]);
 
   const handleCloseWelcome = () => {
+    sessionStorage.setItem("welcome_shown", "1");
     setShowWelcomePopup(false);
   };
 
@@ -89,9 +90,8 @@ function GameApp() {
     }
   }, [isReady, isLoading]);
 
-  const handleBalanceChange = (newBalance: number) => {
-    // Backend already updates the correct balance (USD or Stars based on currency)
-    // Just refetch user data to sync the display
+  const handleBalanceChange = (_newBalance: number) => {
+    // The server is the source of truth: just refetch the user to sync the display
     refetchUser();
   };
 
@@ -104,17 +104,20 @@ function GameApp() {
     return <LoadingScreen progress={Math.min(loadingProgress, 100)} />;
   }
 
-  // Require Telegram authentication - no guest access allowed
-  // In production (isTelegram), require valid telegramUser
-  // In development, allow dev accounts for testing
-  if (isTelegram && !telegramUser) {
+  // A-01: only a verified Telegram session (or a local dev session) can use the app
+  if (authStatus === "unauthenticated") {
     return <AuthRequired />;
   }
 
-  const balance = user?.balance ?? 1;
-  const starsBalance = user?.starsBalance ?? 0;
-  // Use currency-aware balance for games
-  const gameBalance = currentBalance ?? (currency === "usd" ? balance : starsBalance);
+  // C-07 / C-10: never show a placeholder balance and never open games before the user is loaded
+  if (!user) {
+    return <LoadingScreen progress={95} />;
+  }
+
+  const balance = user.balance;
+  const starsBalance = user.starsBalance ?? 0;
+  // C-03: every game bets in USD, so games always get the USD balance
+  const gameBalance = balance;
 
   if (currentScreen === "admin") {
     return <AdminPanel onBack={handleBack} />;
@@ -360,10 +363,10 @@ function GameApp() {
       <GameLobby
         balance={balance}
         starsBalance={starsBalance}
-        isVip={user?.isVip ?? false}
-        vipTier={user?.vipTier ?? null}
-        totalDeposited={user?.totalDeposited ?? 0}
-        odejs={user?.id ?? ""}
+        isVip={user.isVip ?? false}
+        vipTier={user.vipTier ?? null}
+        totalDeposited={user.totalDeposited ?? 0}
+        odejs={user.id}
         onSelectGame={(gameId) => setCurrentScreen(gameId)}
         onOpenProfile={() => setCurrentScreen("profile")}
         onOpenWallet={() => setCurrentScreen("wallet")}
@@ -376,16 +379,14 @@ function GameApp() {
 }
 
 function App() {
-  const manifestUrl = typeof window !== 'undefined' 
-    ? `${window.location.origin}/tonconnect-manifest.json`
-    : 'https://toncasino.replit.app/tonconnect-manifest.json';
+  // Served by the backend for the current domain (see server/routes.ts)
+  const manifestUrl = `${window.location.origin}/tonconnect-manifest.json`;
+  const twaReturnUrl = import.meta.env.VITE_TWA_RETURN_URL as `${string}://${string}` | undefined;
 
   return (
     <TonConnectUIProvider 
       manifestUrl={manifestUrl}
-      actionsConfiguration={{
-        twaReturnUrl: 'https://t.me/TONCasinoApp'
-      }}
+      actionsConfiguration={twaReturnUrl ? { twaReturnUrl } : undefined}
     >
       <QueryClientProvider client={queryClient}>
         <TooltipProvider>

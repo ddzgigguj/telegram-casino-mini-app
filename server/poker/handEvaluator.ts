@@ -1,3 +1,4 @@
+import { secureRandom } from "../rng";
 import { Card, Rank, Suit, HandRanking, ranks, suits } from "@shared/schema";
 
 const RANK_VALUES: Record<Rank, number> = {
@@ -133,7 +134,7 @@ function getRankCounts(cards: Card[]): Record<string, number> {
 }
 
 function checkStraight(values: number[]): boolean {
-  const unique = [...new Set(values)].sort((a, b) => b - a);
+  const unique = Array.from(new Set(values)).sort((a, b) => b - a);
   if (unique.length < 5) return false;
   for (let i = 0; i < unique.length - 4; i++) {
     if (unique[i] - unique[i + 4] === 4) return true;
@@ -142,7 +143,7 @@ function checkStraight(values: number[]): boolean {
 }
 
 function checkWheel(values: number[]): boolean {
-  const unique = [...new Set(values)];
+  const unique = Array.from(new Set(values));
   return [14, 2, 3, 4, 5].every(v => unique.includes(v));
 }
 
@@ -201,7 +202,7 @@ export function createDeck(): Card[] {
 export function shuffleDeck(deck: Card[]): Card[] {
   const shuffled = [...deck];
   for (let i = shuffled.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const j = Math.floor(secureRandom() * (i + 1));
     [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
   }
   return shuffled;

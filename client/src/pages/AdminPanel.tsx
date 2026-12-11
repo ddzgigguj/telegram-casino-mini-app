@@ -11,8 +11,19 @@ import { Switch } from "@/components/ui/switch";
 import { ArrowLeft, Settings, Users, Wallet, CheckCircle, XCircle, RefreshCw, Ticket, Plus, History, Gamepad2, Clock, Eye, Shield, Trash2, Trophy, DollarSign, Crown, Diamond, Star, Sparkles, Gift, Link, Pickaxe, ImageIcon, X } from "lucide-react";
 import { useTelegram } from "@/components/TelegramProvider";
 import { useLanguage } from "@/components/LanguageProvider";
-import { queryClient } from "@/lib/queryClient";
+import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+
+interface PendingDeposit {
+  id: string;
+  odejs: string;
+  network: string;
+  amount: number;
+  txHash: string;
+  status: string;
+  createdAt: string;
+  user?: { username?: string | null; firstName?: string | null } | null;
+}
 
 interface Withdrawal {
   id: string;
@@ -180,9 +191,8 @@ export default function AdminPanel({ onBack }: AdminPanelProps) {
   const [pokerBot3Name, setPokerBot3Name] = useState("Maria");
   const [pokerBot3Style, setPokerBot3Style] = useState("tight");
 
-  const adminHeaders = {
-    "x-admin-id": user?.id || "demo",
-  };
+  // Authorization is added to every /api request by installAuthFetch (lib/auth.ts)
+  const adminHeaders: Record<string, string> = {};
 
   const { data: settings } = useQuery<AdminSettings>({
     queryKey: ["/api/admin/settings"],
@@ -376,6 +386,27 @@ export default function AdminPanel({ onBack }: AdminPanelProps) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/admin/settings"] });
       toast({ title: t("success"), description: "Win limits updated" });
+    },
+  });
+
+  // G-11: crypto deposits are credited only after an admin checks the transaction hash
+  const { data: pendingDeposits } = useQuery<PendingDeposit[]>({
+    queryKey: ["/api/admin/deposits?status=pending"],
+    refetchInterval: 30000,
+  });
+
+  const processDepositMutation = useMutation({
+    mutationFn: async ({ id, approve }: { id: string; approve: boolean }) => {
+      const res = await apiRequest("POST", `/api/admin/deposits/${id}/process`, { approve });
+      return res.json();
+    },
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/deposits?status=pending"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/users"] });
+      toast({ title: variables.approve ? t("approved") : t("rejected") });
+    },
+    onError: (error: any) => {
+      toast({ title: "Error", description: error?.message, variant: "destructive" });
     },
   });
 
@@ -1181,6 +1212,57 @@ export default function AdminPanel({ onBack }: AdminPanelProps) {
           </TabsContent>
 
           <TabsContent value="withdrawals">
+            <Card className="mb-4">
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <Wallet className="w-5 h-5" />
+                  Deposits
+                  {pendingDeposits && pendingDeposits.length > 0 && <Badge variant="destructive">{pendingDeposits.length}</Badge>}
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                {!pendingDeposits || pendingDeposits.length === 0 ? (
+                  <div className="text-center py-4 text-muted-foreground">No pending deposits</div>
+                ) : (
+                  <div className="space-y-3">
+                    {pendingDeposits.map((d) => (
+                      <div key={d.id} className="flex items-center justify-between p-3 bg-card border rounded-lg" data-testid={`deposit-${d.id}`}>
+                        <div className="min-w-0">
+                          <p className="font-medium">${Number(d.amount).toFixed(2)} · {d.network.toUpperCase()}</p>
+                          <p className="text-xs text-muted-foreground truncate max-w-[200px]">
+                            {d.user?.username ? `@${d.user.username}` : d.user?.firstName || d.odejs}
+                          </p>
+                          <p className="text-xs font-mono text-muted-foreground break-all max-w-[220px]">{d.txHash}</p>
+                          <p className="text-xs text-muted-foreground">{formatDate(d.createdAt)}</p>
+                        </div>
+                        <div className="flex gap-2">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="text-green-500 border-green-500/50"
+                            onClick={() => processDepositMutation.mutate({ id: d.id, approve: true })}
+                            disabled={processDepositMutation.isPending}
+                            data-testid={`button-approve-deposit-${d.id}`}
+                          >
+                            <CheckCircle className="w-4 h-4" />
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="text-red-500 border-red-500/50"
+                            onClick={() => processDepositMutation.mutate({ id: d.id, approve: false })}
+                            disabled={processDepositMutation.isPending}
+                            data-testid={`button-reject-deposit-${d.id}`}
+                          >
+                            <XCircle className="w-4 h-4" />
+                          </Button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
