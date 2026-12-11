@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { gamesConfig, type GameType } from "@shared/schema";
 import { GameCard } from "@/components/GameCard";
-import { UpgradeArt, CasesArt } from "@/components/gs/TileArt";
+import { CasesArt } from "@/components/gs/TileArt";
 import { OnlineCounter } from "@/components/LiveFeed";
 import { LiveWinTicker } from "@/components/LiveWinTicker";
 import { PromoSlideshow } from "@/components/PromoSlideshow";
@@ -73,7 +73,7 @@ export function GameLobby({ isVip, vipTier, totalDeposited, odejs, onSelectGame,
       {/* Featured: upgrader and cases */}
       <div className="grid grid-cols-2 gap-3">
         <motion.button whileTap={{ scale: 0.96 }} onClick={tap(() => onOpenTab("upgrade"))} className="relative overflow-hidden rounded-[22px] text-left h-36" data-testid="featured-upgrade">
-          <UpgradeArt className="absolute inset-0 w-full h-full" />
+          <img src="/covers/upgrade.webp" alt="" draggable={false} className="absolute inset-0 w-full h-full object-cover object-[78%_50%]" />
           <div className="absolute inset-0" style={{ background: "linear-gradient(165deg, rgba(12,5,30,.8), rgba(12,5,30,0) 60%)" }} />
           <div className="absolute inset-0 rounded-[22px] pointer-events-none" style={{ boxShadow: "inset 0 2px 0 rgba(255,255,255,.28)" }} />
           <div className="relative p-3.5">

@@ -4,12 +4,17 @@ import { useLanguage } from "./LanguageProvider";
 import { Lock } from "lucide-react";
 import { TileArt } from "./gs/TileArt";
 
-/** Illustrated covers made in Canva; other games use the SVG art. */
+/** Illustrated covers (Canva, Hugging Face Qwen-Image); other games use the SVG art. */
 const COVERS: Record<string, string> = {
   crash: "/covers/crash.webp",
   mines: "/covers/mines.webp",
   dice: "/covers/dice.webp",
   blackjack: "/covers/blackjack.webp",
+  poker: "/covers/poker.webp",
+  luxe: "/covers/luxe.webp",
+  scissors: "/covers/scissors.webp",
+  turtle: "/covers/turtle.webp",
+  minedrop: "/covers/minedrop.webp",
 };
 
 interface GameCardProps {
