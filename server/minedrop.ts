@@ -3,7 +3,8 @@
  * - top panel 5×3: pickaxes (wood 1, stone 2, gold 3, diamond 5 hits), Spellbook, TNT, Eye, empty;
  * - mine 5×6: dirt 1/0×, stone 2/0.1×, ruby 4/1×, gold 5/3×, diamond 6/5×, obsidian 7/25×;
  * - a pickaxe hits the top block of its column, spare hits carry on downward;
- * - a Spellbook directly under a pickaxe turns that pickaxe into a diamond one (5 hits);
+ * - a Spellbook anywhere in a column turns every pickaxe of that column into a diamond one (5 hits);
+ *   a column without pickaxes gets nothing from it;
  * - TNT damages the top block of its column and the blocks left and right of it;
  * - a fully cleared column opens its chest with a random multiplier;
  * - 3+ Eyes start the Block Bonus: 4 free spins, damage is kept between them;
@@ -86,8 +87,8 @@ function rollSymbol(rng: Rng, o: MdReelOptions): number {
   const x = (r - o.eyeChance) / (1 - o.eyeChance);
   if (o.weak) return x < 0.62 ? MD_SYMBOL.EMPTY : x < 0.9 ? MD_SYMBOL.WOOD : MD_SYMBOL.STONE;
   return weighted(rng, [
-    [MD_SYMBOL.EMPTY, 40], [MD_SYMBOL.WOOD, 21], [MD_SYMBOL.STONE, 16], [MD_SYMBOL.GOLD, 9.5],
-    [MD_SYMBOL.DIAMOND, 3.5], [MD_SYMBOL.BOOK, 5], [MD_SYMBOL.TNT, 5],
+    [MD_SYMBOL.EMPTY, 44.5], [MD_SYMBOL.WOOD, 21], [MD_SYMBOL.STONE, 16], [MD_SYMBOL.GOLD, 9.5],
+    [MD_SYMBOL.DIAMOND, 3.5], [MD_SYMBOL.BOOK, 2], [MD_SYMBOL.TNT, 5],
   ]);
 }
 
@@ -123,12 +124,13 @@ export function resolveMdSpin(rng: Rng, grid: MdGrid, topReel: number[][], opene
   const topRow = (col: number) => g.findIndex((r) => !r[col].broken);
 
   for (let col = 0; col < MD_COLS; col++) {
+    const bookIndex = [0, 1, 2].find((r) => topReel[r][col] === MD_SYMBOL.BOOK);
+    const bookRow = bookIndex === undefined ? null : bookIndex;
     for (let slotRow = 0; slotRow < 3; slotRow++) {
       const s = topReel[slotRow][col];
       if (s <= MD_SYMBOL.DIAMOND) {
-        const below = slotRow < 2 ? topReel[slotRow + 1][col] : null;
-        const upgraded = below === MD_SYMBOL.BOOK && s !== MD_SYMBOL.DIAMOND;
-        const tier = upgraded ? MD_SYMBOL.DIAMOND : s;
+        const upgraded = bookRow !== null && s !== MD_SYMBOL.DIAMOND;
+        const tier = bookRow !== null ? MD_SYMBOL.DIAMOND : s;
         let hits = MD_PICKAXE_HITS[tier];
         const list: MdHit[] = [];
         while (hits > 0) {
@@ -138,7 +140,7 @@ export function resolveMdSpin(rng: Rng, grid: MdGrid, topReel: number[][], opene
           list.push(damage(row, col, 1));
           hits--;
         }
-        events.push({ kind: "pick", col, slotRow, tier, upgraded, bookRow: upgraded ? slotRow + 1 : null, hits: list });
+        events.push({ kind: "pick", col, slotRow, tier, upgraded, bookRow, hits: list });
       } else if (s === MD_SYMBOL.TNT) {
         const row = topRow(col);
         if (row < 0) { events.push({ kind: "tnt", col, slotRow, row: -1, hits: [] }); continue; }

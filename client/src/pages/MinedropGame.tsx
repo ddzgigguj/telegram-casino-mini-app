@@ -92,6 +92,8 @@ export function MinedropGame({ balance, onBalanceChange, onBack }: MinedropGameP
   const [busy, setBusy] = useState(false);
   const [inventory, setInventory] = useState<number[][]>(emptyInventory);
   const [glow, setGlow] = useState<string[]>([]);
+  const [enchanted, setEnchanted] = useState<string[]>([]);
+  const [spinNo, setSpinNo] = useState(0);
   const [grid, setGrid] = useState<Block[][]>(previewGrid);
   const [gridKey, setGridKey] = useState(0);
   const [hitKey, setHitKey] = useState<Record<string, number>>({});
@@ -198,6 +200,8 @@ export function MinedropGame({ balance, onBalanceChange, onBack }: MinedropGameP
     // ---- items land in the inventory, column by column ----
     setInventory(emptyInventory());
     setGlow([]);
+    setEnchanted([]);
+    setSpinNo((n) => n + 1);
     await sleep(100);
     let eyes = 0;
     for (let col = 0; col < COLS; col++) {
@@ -215,6 +219,7 @@ export function MinedropGame({ balance, onBalanceChange, onBack }: MinedropGameP
     await sleep(250);
 
     // ---- replay the server's steps ----
+    const enchantedCols = new Set<number>();
     const applyHit = (h: Hit) => {
       const b = g[h.row][h.col];
       b.durability = Math.max(0, b.durability - h.damage);
@@ -239,13 +244,20 @@ export function MinedropGame({ balance, onBalanceChange, onBack }: MinedropGameP
     for (const ev of result.events) {
       if (ev.kind === "pick") {
         const from = slotPos(ev.slotRow, ev.col);
-        if (ev.upgraded && ev.bookRow !== null) {
-          setGlow([`${ev.bookRow}-${ev.col}`, `${ev.slotRow}-${ev.col}`]);
+        if (ev.bookRow !== null && !enchantedCols.has(ev.col)) {
+          // the book turns every pickaxe of its column into a diamond one
+          enchantedCols.add(ev.col);
+          const col = ev.col;
+          const bookRow = ev.bookRow;
+          const pickRows = [0, 1, 2].filter((r) => result.topReel[r][col] <= SYM.DIAMOND);
+          setGlow([`${bookRow}-${col}`, ...pickRows.map((r) => `${r}-${col}`)]);
           sfx.enchant();
+          await sleep(420);
+          setEnchanted(pickRows.map((r) => `${r}-${col}`));
+          setInventory((inv) => inv.map((r, ri) => r.map((v, ci) => (ci !== col ? v : ri === bookRow ? SYM.EMPTY : pickRows.includes(ri) ? SYM.DIAMOND : v))));
+          addFx({ kind: "shards", x: slotPos(bookRow, col).x, y: slotPos(bookRow, col).y, color: "#c79bff", n: 12 }, 700);
+          for (const r of pickRows) addFx({ kind: "shards", x: slotPos(r, col).x, y: slotPos(r, col).y, color: "#7dfff2", n: 8 }, 700);
           await sleep(380);
-          setInventory((inv) => inv.map((r, ri) => r.map((v, ci) => (ci === ev.col && ri === ev.slotRow ? SYM.DIAMOND : ci === ev.col && ri === ev.bookRow ? SYM.EMPTY : v))));
-          addFx({ kind: "shards", x: from.x, y: from.y, color: "#c79bff", n: 10 }, 700);
-          await sleep(300);
           setGlow([]);
         }
         clearSlot(ev.slotRow, ev.col);
@@ -395,6 +407,7 @@ export function MinedropGame({ balance, onBalanceChange, onBack }: MinedropGameP
 
   return (
     <div className="min-h-screen flex flex-col bg-[#0f0821]" data-testid="page-minedrop">
+      <style>{"@keyframes md-pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.18)}}.md-pulse{animation:md-pulse .6s ease-in-out infinite}"}</style>
       <GameHeader title="Шахта" balance={balance} onBack={onBack} gameType="minedrop" schemaGameType="minedrop" />
 
       <motion.div
@@ -437,20 +450,18 @@ export function MinedropGame({ balance, onBalanceChange, onBack }: MinedropGameP
                       className="relative flex items-center justify-center"
                       style={{ width: slot, height: slot, background: lit ? "#d9b8ff" : "#8b8b8b", boxShadow: "inset 2px 2px 0 #373737, inset -2px -2px 0 #fff" }}
                     >
-                      <AnimatePresence>
-                        {symbol !== SYM.EMPTY && (
-                          <motion.div
-                            key={`${key}-${symbol}`}
-                            initial={{ y: -slot * 1.2, opacity: 0 }}
-                            animate={{ y: 0, opacity: 1, scale: lit ? [1, 1.18, 1] : 1 }}
-                            exit={{ opacity: 0, scale: 0.4 }}
-                            transition={{ y: { type: "spring", stiffness: 520, damping: 24 }, scale: { repeat: lit ? Infinity : 0, duration: 0.6 }, opacity: { duration: 0.12 } }}
-                            style={{ filter: symbol === SYM.EYE || lit ? "drop-shadow(0 0 4px #7dffe0)" : undefined }}
-                          >
+                      {symbol !== SYM.EMPTY && (
+                        <motion.div
+                          key={`${key}-${symbol}-${spinNo}`}
+                          initial={enchanted.includes(key) ? { scale: 1.6, opacity: 0 } : { y: -slot * 1.2, opacity: 0 }}
+                          animate={{ y: 0, scale: 1, opacity: 1 }}
+                          transition={{ type: "spring", stiffness: 520, damping: 24, opacity: { duration: 0.12 } }}
+                        >
+                          <div className={lit ? "md-pulse" : undefined} style={{ filter: symbol === SYM.EYE || lit ? "drop-shadow(0 0 4px #7dffe0)" : undefined }}>
                             <ItemImg symbol={symbol} size={Math.round(slot * 0.9)} />
-                          </motion.div>
-                        )}
-                      </AnimatePresence>
+                          </div>
+                        </motion.div>
+                      )}
                     </div>
                   );
                 }))}
@@ -822,7 +833,7 @@ function Paytable() {
             <div className="text-[11px] leading-tight font-semibold">{p.name}<br /><span className="text-black/50 font-normal">{p.hits} {p.hits === 1 ? "удар" : p.hits < 5 ? "удара" : "ударов"}</span></div>
           </div>
         ))}
-        <div className="flex items-center gap-2 bg-black/5 rounded-lg p-1.5 col-span-2"><ItemImg symbol={SYM.BOOK} size={28} /><div className="text-[11px] leading-tight"><b>Книга</b> прямо под киркой делает её алмазной (5 ударов)</div></div>
+        <div className="flex items-center gap-2 bg-black/5 rounded-lg p-1.5 col-span-2"><ItemImg symbol={SYM.BOOK} size={28} /><div className="text-[11px] leading-tight"><b>Книга</b> в любом месте колонки делает все кирки этой колонки алмазными (5 ударов). Без кирок — ничего</div></div>
         <div className="flex items-center gap-2 bg-black/5 rounded-lg p-1.5 col-span-2"><ItemImg symbol={SYM.TNT} size={28} /><div className="text-[11px] leading-tight"><b>TNT</b> взрывает верхний блок колонки и блоки слева и справа (3 урона каждому)</div></div>
         <div className="flex items-center gap-2 bg-black/5 rounded-lg p-1.5 col-span-2"><ItemImg symbol={SYM.EYE} size={28} /><div className="text-[11px] leading-tight"><b>Глаз</b>: 3 и больше — Блок бонус, 4 бесплатных спина на одной шахте</div></div>
       </div>
