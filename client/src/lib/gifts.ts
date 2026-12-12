@@ -67,7 +67,7 @@ export function useGiftCollections() {
 }
 
 export function useGiftInfo() {
-  return useQuery<{ accountUsername: string | null; enabled: boolean; regularEnabled?: boolean }>({ queryKey: ["/api/gifts/info"], staleTime: 60_000 });
+  return useQuery<{ accountUsername: string | null; enabled: boolean; regularEnabled?: boolean; upgrade?: { rtp: number; maxChance: number } }>({ queryKey: ["/api/gifts/info"], staleTime: 60_000 });
 }
 
 /** After any action that changes balance or items. */

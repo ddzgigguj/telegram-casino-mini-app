@@ -4,7 +4,7 @@ import { z } from "zod";
 import { and, asc, eq, inArray, isNull, isNotNull, sql, desc } from "drizzle-orm";
 import {
   giftCollections, userGifts, cases, caseItems, caseCategories, users, bets, settings,
-  roundMoney, upgradeChance, giftImageUrl, UPGRADE_MIN_CHANCE,
+  roundMoney, upgradeChance, upgradeConfigFrom, giftImageUrl, UPGRADE_MIN_CHANCE,
   type GiftCollection, type UserGift, type User,
 } from "@shared/schema";
 import { db } from "./db";
@@ -296,6 +296,7 @@ export function registerGiftRoutes(app: Express) {
         accountUsername: (s as any).giftsAccountUsername || null,
         enabled: !!(s as any).giftsBusinessConnectionId,
         regularEnabled: regularGiftsAvailable(),
+        upgrade: upgradeConfigFrom(s as any),
       });
     } catch (error) {
       sendError(res, error);
@@ -432,8 +433,13 @@ export function registerGiftRoutes(app: Express) {
         giftIds: z.array(z.string()).max(6).default([]),
         stars: z.number().min(0).max(10_000_000).default(0),
         targetCollectionId: z.string().min(1).max(64),
+        rtp: z.number().optional(), // the RTP the player's screen used; must match the current one
       }).parse(req.body);
       const stars = roundMoney(data.stars);
+      const config = upgradeConfigFrom(await storage.getSettings() as any);
+      if (data.rtp !== undefined && Math.abs(data.rtp - config.rtp) > 1e-9) {
+        return res.status(409).json({ error: "Upgrade settings changed", errorRu: "Шансы апгрейда обновились — проверьте новый шанс и нажмите ещё раз.", code: "UPGRADE_CONFIG_CHANGED" });
+      }
 
       const outcome = await db.transaction(async (tx) => {
         const [target] = await tx.select().from(giftCollections).where(eq(giftCollections.id, data.targetCollectionId));
@@ -451,7 +457,7 @@ export function registerGiftRoutes(app: Express) {
         if (!(stakeValue >= 1)) throw new ConflictError("Add a gift or Stars to upgrade");
         if (stakeValue >= target.priceStars) throw new ConflictError("Choose a gift that is worth more than your stake");
 
-        const chance = upgradeChance(stakeValue, target.priceStars);
+        const chance = upgradeChance(stakeValue, target.priceStars, config);
         if (chance < UPGRADE_MIN_CHANCE) throw new ConflictError("The chance is too low: add more to your stake");
 
         let user: User | null = null;
@@ -724,6 +730,52 @@ export function registerGiftRoutes(app: Express) {
   app.post("/api/admin/gifts/sync", async (_req, res) => {
     try {
       res.json(await syncBusinessGifts());
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
+  // ---------- RTP settings and results ----------
+  app.get("/api/admin/gifts/rtp", async (_req, res) => {
+    try {
+      const c = upgradeConfigFrom(await storage.getSettings() as any);
+      res.json({ upgradeRtpPercent: Math.round(c.rtp * 1000) / 10, upgradeMaxChancePercent: Math.round(c.maxChance * 1000) / 10 });
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
+  app.put("/api/admin/gifts/rtp", async (req, res) => {
+    try {
+      const data = z.object({
+        upgradeRtpPercent: z.number().min(10).max(99.5),
+        upgradeMaxChancePercent: z.number().min(5).max(95),
+      }).parse(req.body);
+      await db.update(settings).set(data as any).where(eq(settings.id, "global"));
+      res.json(data);
+    } catch (error) {
+      sendError(res, error, "RTP save error");
+    }
+  });
+
+  /** What players staked and won in cases and upgrades: the real return and the project's result. */
+  app.get("/api/admin/gifts/stats", async (_req, res) => {
+    try {
+      const periods = { day: "1 day", week: "7 days", month: "30 days", all: null } as const;
+      const out: Record<string, Record<string, { bets: number; staked: number; paid: number }>> = {};
+      for (const [key, interval] of Object.entries(periods)) {
+        const rows = await db.select({
+          game: bets.gameType,
+          count: sql<number>`count(*)::int`,
+          staked: sql<number>`coalesce(sum(${bets.amount}), 0)::float`,
+          paid: sql<number>`coalesce(sum(${bets.payout}), 0)::float`,
+        }).from(bets)
+          .where(and(inArray(bets.gameType, ["case", "upgrade"]), interval ? sql`${bets.createdAt} > now() - ${interval}::interval` : undefined))
+          .groupBy(bets.gameType);
+        out[key] = {};
+        for (const r of rows) out[key][r.game] = { bets: r.count, staked: roundMoney(r.staked), paid: roundMoney(r.paid) };
+      }
+      res.json(out);
     } catch (error) {
       sendError(res, error);
     }

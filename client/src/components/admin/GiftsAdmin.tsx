@@ -61,6 +61,7 @@ export function GiftsAdmin() {
     <div className="space-y-4">
       <ConnectionCard />
       <MarketCard />
+      <RtpCard />
       <CollectionsCard />
       <CasesCard />
     </div>
@@ -156,6 +157,86 @@ function MarketCard() {
           <Button size="sm" onClick={() => save.mutate()} disabled={!form || save.isPending || !(starUsd > 0)}>
             <Save className="w-4 h-4 mr-1" /> Сохранить
           </Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+interface StatsRow { bets: number; staked: number; paid: number }
+type Stats = Record<"day" | "week" | "month" | "all", Partial<Record<"case" | "upgrade", StatsRow>>>;
+
+/** Upgrade odds (shown to players exactly as set) and the real results of cases and upgrades. */
+function RtpCard() {
+  const { toast } = useToast();
+  const { data } = useQuery<{ upgradeRtpPercent: number; upgradeMaxChancePercent: number }>({ queryKey: ["/api/admin/gifts/rtp"] });
+  const { data: stats } = useQuery<Stats>({ queryKey: ["/api/admin/gifts/stats"] });
+  const [form, setForm] = useState<{ rtp: string; max: string } | null>(null);
+  const f = form ?? (data ? { rtp: String(data.upgradeRtpPercent), max: String(data.upgradeMaxChancePercent) } : null);
+  const [period, setPeriod] = useState<keyof Stats>("week");
+  const save = useMutation({
+    mutationFn: async () => (await apiRequest("PUT", "/api/admin/gifts/rtp", { upgradeRtpPercent: Number(f!.rtp), upgradeMaxChancePercent: Number(f!.max) })).json(),
+    onSuccess: () => {
+      setForm(null);
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/gifts/rtp"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/gifts/info"] });
+      toast({ title: "Сохранено", description: "Игроки сразу видят новые шансы апгрейда" });
+    },
+    onError: (e) => toast({ title: "Ошибка", description: apiErrorText(e), variant: "destructive" }),
+  });
+  if (!f) return null;
+  const rtp = Number(f.rtp), max = Number(f.max);
+  const valid = rtp >= 10 && rtp <= 99.5 && max >= 5 && max <= 95;
+  const row = (label: string, r?: StatsRow) => {
+    const real = r && r.staked > 0 ? (r.paid / r.staked) * 100 : null;
+    const profit = r ? r.staked - r.paid : 0;
+    return (
+      <div className="grid grid-cols-4 gap-1 text-[11px] py-1 border-b border-border last:border-0">
+        <span className="font-semibold">{label}</span>
+        <span className="text-right tabular-nums">{r ? r.staked.toLocaleString("ru-RU") : 0} ★</span>
+        <span className="text-right tabular-nums">{real === null ? "—" : `${real.toFixed(1)}%`}</span>
+        <span className={`text-right tabular-nums ${profit >= 0 ? "text-emerald-400" : "text-red-400"}`}>{profit >= 0 ? "+" : ""}{Math.round(profit).toLocaleString("ru-RU")} ★</span>
+      </div>
+    );
+  };
+  const s = stats?.[period];
+  return (
+    <Card>
+      <CardHeader className="pb-2"><CardTitle className="text-base">RTP и доход</CardTitle></CardHeader>
+      <CardContent className="space-y-2 text-sm">
+        <p className="text-xs text-muted-foreground">
+          RTP — какая доля ставок в среднем возвращается игрокам. Остальное — доход проекта. Игроки видят ровно тот шанс, который работает на самом деле.
+        </p>
+        <div className="grid grid-cols-2 gap-2">
+          <label className="text-[11px] text-muted-foreground">RTP апгрейда, %
+            <Input className="h-8 text-xs mt-0.5" type="number" step="0.5" value={f.rtp} onChange={(e) => setForm({ ...f, rtp: e.target.value })} data-testid="input-upgrade-rtp" />
+          </label>
+          <label className="text-[11px] text-muted-foreground">Макс. шанс апгрейда, %
+            <Input className="h-8 text-xs mt-0.5" type="number" value={f.max} onChange={(e) => setForm({ ...f, max: e.target.value })} data-testid="input-upgrade-max" />
+          </label>
+        </div>
+        <p className="text-[11px] text-muted-foreground">
+          {valid ? <>Пример: ставка 300 ★ на подарок за 450 ★ → шанс {Math.min(max, (300 / 450) * rtp).toFixed(1)}%. Доход проекта ≈ {(100 - rtp).toFixed(1)}% от ставок.</> : "RTP 10–99.5%, макс. шанс 5–95%."}
+          {" "}RTP кейсов настраивается в редакторе каждого кейса.
+        </p>
+        <Button size="sm" className="w-full" disabled={!form || !valid || save.isPending} onClick={() => save.mutate()} data-testid="button-save-rtp">
+          <Save className="w-4 h-4 mr-1" /> Сохранить
+        </Button>
+        <div className="pt-1">
+          <div className="flex items-center justify-between mb-1">
+            <span className="text-xs font-semibold">Фактические результаты</span>
+            <div className="flex gap-1">
+              {([["day", "День"], ["week", "Неделя"], ["month", "Месяц"], ["all", "Всё"]] as const).map(([k, l]) => (
+                <button key={k} onClick={() => setPeriod(k)} className={`text-[10px] px-1.5 py-0.5 rounded ${period === k ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}>{l}</button>
+              ))}
+            </div>
+          </div>
+          <div className="grid grid-cols-4 gap-1 text-[10px] text-muted-foreground pb-1 border-b border-border">
+            <span>Игра</span><span className="text-right">Поставлено</span><span className="text-right">RTP факт</span><span className="text-right">Доход</span>
+          </div>
+          {row("Кейсы", s?.case)}
+          {row("Апгрейд", s?.upgrade)}
+          <p className="text-[10px] text-muted-foreground mt-1">Фактический RTP колеблется вокруг настроенного и выравнивается с ростом числа игр.</p>
         </div>
       </CardContent>
     </Card>
@@ -313,6 +394,34 @@ const emptyCase = (): Omit<AdminCase, "id" | "rtp"> & { id: string | null } => (
 
 /** Weights are stored as they are; in the editor they are shown as chances that add up to 100%. */
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
+/**
+ * Re-weights the drops so the expected return is targetRtp% of the price: cheap drops get likelier,
+ * expensive ones rarer (p_i ~ p_i * e^(-t * value_i / price), t found by bisection). The new chances are
+ * the real ones players see. Returns null if the target is out of reach (outside the cheapest..dearest drop).
+ */
+function fitToRtp(items: AdminCaseItem[], values: number[], price: number, targetRtp: number): AdminCaseItem[] | null {
+  const want = (targetRtp / 100) * price;
+  const live = values.map((v, i) => (v > 0 && items[i].weight > 0 ? 1 : 0));
+  if (!live.some(Boolean) || !(price > 0)) return null;
+  const lo = Math.min(...values.filter((_, i) => live[i]));
+  const hi = Math.max(...values.filter((_, i) => live[i]));
+  if (want <= lo || want >= hi) return null;
+  const base = items.map((it, i) => (live[i] ? it.weight : 0));
+  const ev = (t: number) => {
+    const w = base.map((b, i) => b * Math.exp(-t * values[i] / price));
+    const sum = w.reduce((a, b) => a + b, 0);
+    return { w, sum, ev: w.reduce((a, x, i) => a + x * values[i], 0) / sum };
+  };
+  let a = -50, b = 50;
+  for (let k = 0; k < 200; k++) { const m = (a + b) / 2; if (ev(m).ev > want) a = m; else b = m; }
+  const { w, sum } = ev((a + b) / 2);
+  const pct = w.map((x) => Math.max(0.001, round3((x / sum) * 100)));
+  const drift = round3(100 - pct.reduce((s, x) => s + x, 0));
+  const big = pct.indexOf(Math.max(...pct));
+  pct[big] = round3(pct[big] + drift);
+  return items.map((it, i) => ({ ...it, weight: live[i] ? pct[i] : it.weight }));
+}
+
 function toPercents(items: AdminCaseItem[]): AdminCaseItem[] {
   const total = items.reduce((s, i) => s + (i.weight || 0), 0);
   return items.map((i) => ({ ...i, weight: total > 0 ? round3((i.weight / total) * 100) : 0 }));
@@ -323,6 +432,7 @@ function CasesCard() {
   const { data: cases = [] } = useQuery<AdminCase[]>({ queryKey: CASES_KEY });
   const { data: collections = [] } = useQuery<AdminCollection[]>({ queryKey: COLLECTIONS_KEY });
   const [edit, setEdit] = useState<ReturnType<typeof emptyCase> | null>(null);
+  const [targetRtp, setTargetRtp] = useState("90");
   const { data: categories = [] } = useQuery<AdminCategory[]>({ queryKey: CATEGORIES_KEY });
 
   const save = useMutation({
@@ -474,8 +584,30 @@ function CasesCard() {
               );
             })()}
             <div className={`text-xs ${editRtp > 100 ? "text-red-400" : "text-muted-foreground"}`}>
-              Ожидаемый возврат игроку: <b>{editRtp.toFixed(1)}%</b>{editRtp > 100 ? " — кейс убыточен для проекта" : ""}
+              Ожидаемый возврат игроку (RTP): <b>{editRtp.toFixed(1)}%</b>{editRtp > 100 ? " — кейс убыточен для проекта" : ` · доход проекта ≈ ${(100 - editRtp).toFixed(1)}% с открытия`}
             </div>
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs text-muted-foreground whitespace-nowrap">Нужный RTP</span>
+              <div className="flex items-center h-8 w-20 rounded-md border border-border bg-background px-1.5">
+                <input className="w-full bg-transparent text-xs outline-none" type="number" step="0.5" value={targetRtp} onChange={(e) => setTargetRtp(e.target.value)} data-testid="input-case-target-rtp" />
+                <span className="text-[11px] text-muted-foreground">%</span>
+              </div>
+              <Button
+                size="sm" variant="outline" className="h-8 flex-1"
+                onClick={() => {
+                  const fitted = fitToRtp(edit.items, edit.items.map(priceOf), edit.priceStars, Number(targetRtp));
+                  if (!fitted) {
+                    toast({ title: "Такой RTP недостижим", description: "Нужный возврат должен быть между самым дешёвым и самым дорогим дропом. Добавьте дропы дешевле или дороже.", variant: "destructive" });
+                    return;
+                  }
+                  setEdit({ ...edit, items: fitted });
+                }}
+                data-testid="button-case-fit-rtp"
+              >
+                Подогнать шансы
+              </Button>
+            </div>
+            <p className="text-[10px] text-muted-foreground">Шансы пересчитаются: дешёвые дропы станут чаще, дорогие — реже. Игроки видят эти же шансы в кейсе.</p>
             <Button className="w-full" disabled={!edit.name.trim() || !(edit.priceStars > 0) || edit.items.length === 0 || edit.items.some((i) => i.kind === "gift" && !i.collectionId) || edit.items.some((i) => !(i.weight > 0)) || Math.abs(edit.items.reduce((s, i) => s + (i.weight || 0), 0) - 100) >= 0.01 || save.isPending} onClick={() => save.mutate(edit)}>
               Сохранить
             </Button>

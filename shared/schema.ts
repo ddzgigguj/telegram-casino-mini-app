@@ -185,6 +185,8 @@ export const settings = pgTable("settings", {
   giftMarkupPercent: doublePrecision("gift_markup_percent").default(0), // added on top of the market price
   giftMarketSyncedAt: timestamp("gift_market_synced_at"),
   giftMarketDataDate: text("gift_market_data_date"), // date of the market snapshot used
+  upgradeRtpPercent: doublePrecision("upgrade_rtp_percent").default(96), // upgrade return to player, %
+  upgradeMaxChancePercent: doublePrecision("upgrade_max_chance_percent").default(90), // highest allowed upgrade chance, %
   updatedAt: timestamp("updated_at").defaultNow(),
   updatedBy: text("updated_by"),
 });
@@ -1057,11 +1059,24 @@ export const UPGRADE_HOUSE_EDGE = 0.04;
 export const UPGRADE_MAX_CHANCE = 0.9;
 export const UPGRADE_MIN_CHANCE = 0.005;
 
-/** Chance to win an upgrade: stake value / target value, minus the house edge. Same formula on client and server. */
-export function upgradeChance(stakeValue: number, targetValue: number): number {
+/** Upgrade settings from the admin; the chance players see is computed with exactly these. */
+export interface UpgradeConfig { rtp: number; maxChance: number }
+export const DEFAULT_UPGRADE_CONFIG: UpgradeConfig = { rtp: 1 - UPGRADE_HOUSE_EDGE, maxChance: UPGRADE_MAX_CHANCE };
+
+export function upgradeConfigFrom(s: { upgradeRtpPercent?: number | null; upgradeMaxChancePercent?: number | null } | undefined): UpgradeConfig {
+  const rtp = Number(s?.upgradeRtpPercent);
+  const max = Number(s?.upgradeMaxChancePercent);
+  return {
+    rtp: rtp >= 10 && rtp <= 99.5 ? rtp / 100 : DEFAULT_UPGRADE_CONFIG.rtp,
+    maxChance: max >= 5 && max <= 95 ? max / 100 : DEFAULT_UPGRADE_CONFIG.maxChance,
+  };
+}
+
+/** Chance to win an upgrade: stake value / target value x RTP, capped. Same formula on client and server. */
+export function upgradeChance(stakeValue: number, targetValue: number, config: UpgradeConfig = DEFAULT_UPGRADE_CONFIG): number {
   if (!(stakeValue > 0) || !(targetValue > 0)) return 0;
-  const raw = (stakeValue / targetValue) * (1 - UPGRADE_HOUSE_EDGE);
-  return Math.min(UPGRADE_MAX_CHANCE, raw);
+  const raw = (stakeValue / targetValue) * config.rtp;
+  return Math.min(config.maxChance, raw);
 }
 
 /** Public image of an NFT gift on Fragment, by its unique name (e.g. "PlushPepe-1234"). */
